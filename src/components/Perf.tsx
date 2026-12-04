@@ -1,86 +1,139 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { LockSimple, ArrowsDownUp, CaretUp, CaretDown, ArrowRight, EyeSlash } from '@phosphor-icons/react';
 import { useApp } from './App';
-import { api, fmtHours } from './lib';
-import { Avatar, Bar, Icon, Spinner } from './ui';
+import { api, colorFor, errMsg, fmtHours, Q } from './lib';
+import { Avatar, Chip, Empty, Gauge, Meter, Seg, Skeleton, Tag } from './ui';
 
 type Agg = { count: number; n: number; ok: number; pct: number | null; medianH: number | null; lateNow: number };
-type Person = { id: string; name: string; area: string; isMe: boolean; n: number; ok: number; pct: number | null; prevPct: number | null; medianH: number | null; p90H: number | null; lateNow: number; byCat: { cat: string; n: number; ok: number; medianH: number | null; target: number }[]; synced: boolean };
-type PerfData = { role: string; myArea: string | null; days: number; org: Agg; scope: Agg; me: Person | null; areas: (Agg & { name: string; hidden: boolean })[]; people: Person[]; showNames: boolean; minGroup: boolean };
-
-const color = (p: number | null) => (p === null ? 'var(--line)' : p >= 85 ? 'var(--good)' : p >= 70 ? 'var(--warn)' : 'var(--bad)');
+type Person = { id: string; name: string; area: string; isMe: boolean; n: number; ok: number; pct: number | null; prevPct: number | null; medianH: number | null; p90H: number | null; lateNow: number; synced: boolean };
+type Data = { role: string; myArea: string | null; days: number; org: Agg; scope: Agg; me: Person | null; areas: (Agg & { name: string; hidden: boolean })[]; people: Person[]; showNames: boolean; minGroup: boolean };
+type SortKey = 'name' | 'area' | 'n' | 'pct' | 'medianH' | 'p90H' | 'lateNow' | 'trend';
+const GOAL = 90;
+const barColor = (p: number | null) => (p === null ? 'var(--line-2)' : p >= GOAL ? 'var(--ink-2)' : 'var(--warn)');
 
 export default function Perf() {
   const { me, go, toast } = useApp();
   const [days, setDays] = useState(30);
-  const [d, setD] = useState<PerfData | null>(null);
-  const [sort, setSort] = useState<'pct' | 'medianH' | 'lateNow' | 'n'>('pct');
+  const [d, setD] = useState<Data | null>(null);
+  const [area, setArea] = useState('todas');
+  const [hide, setHide] = useState(false);
+  const [sort, setSort] = useState<{ k: SortKey; asc: boolean }>({ k: 'pct', asc: true });
 
-  useEffect(() => { setD(null); api<PerfData>(`/api/team/perf?days=${days}`).then(setD).catch((e) => toast(e.message, { error: true })); }, [days, toast]);
+  useEffect(() => { setD(null); api<Data>(`/api/team/perf?days=${days}`).then(setD).catch((e) => toast(errMsg(e), { tone: 'warn' })); }, [days, toast]);
 
-  const people = d ? [...d.people].sort((a, b) => {
-    if (sort === 'pct') return (b.pct ?? -1) - (a.pct ?? -1);
-    if (sort === 'medianH') return (a.medianH ?? 1e9) - (b.medianH ?? 1e9);
-    return (b[sort] as number) - (a[sort] as number);
-  }) : [];
-  const scopeLabel = d?.role === 'admin' ? 'Toda la organización' : d?.role === 'jefe' ? `Tu área: ${d.myArea || 'Sin área'}` : 'Tus indicadores';
+  const role = d?.role || me.user.role;
+  const scope = d ? (role === 'miembro' ? d.org : d.scope) : null;
+  const letters = new Map((d?.people || []).map((p, i) => [p.id, String.fromCharCode(65 + (i % 26))]));
+  const nm = (p: Person) => (hide && !p.isMe ? `Persona ${letters.get(p.id)}` : p.name);
+  const people = (d?.people || []).filter((p) => area === 'todas' || p.area === area);
+  const val = (p: Person, k: SortKey): number | string => k === 'name' ? nm(p) : k === 'area' ? p.area : k === 'trend' ? (p.pct ?? 0) - (p.prevPct ?? p.pct ?? 0) : (p[k] ?? -1) as number;
+  const sorted = [...people].sort((a, b) => { const x = val(a, sort.k), y = val(b, sort.k); const c = typeof x === 'string' ? x.localeCompare(String(y)) : x - (y as number); return sort.asc ? c : -c; });
+  const below = people.filter((p) => p.pct !== null && p.pct < GOAL).length;
+  const perDay = scope ? scope.n / Math.max(1, Math.round((days * 5) / 7)) : 0;
+  const th = (k: SortKey, label: string, num = true) => (
+    <th aria-sort={sort.k === k ? (sort.asc ? 'ascending' : 'descending') : 'none'} className={num ? 'is-num' : undefined}>
+      <button type="button" className={Q('th-btn', sort.k === k && 'is-on')} onClick={() => setSort((s) => ({ k, asc: s.k === k ? !s.asc : true }))}>{label}<span className="th-arrow">{sort.k === k && (sort.asc ? <CaretUp size={11} weight="bold" /> : <CaretDown size={11} weight="bold" />)}</span></button>
+    </th>
+  );
 
   return (
-    <div className="page">
-      <div className="row" style={{ gap: 12 }}>
-        <div className="grow"><h1>Rendimiento del equipo</h1><p className="muted" style={{ margin: '4px 0 0' }}>{me.org?.name || me.user.domain} · {scopeLabel}</p></div>
-        <div className="seg">{[7, 30, 90].map((x) => <button key={x} aria-pressed={days === x} onClick={() => setDays(x)}>{x} días</button>)}</div>
-      </div>
-      <div className="banner info row" style={{ gap: 10, flexWrap: 'nowrap' }}>
-        <Icon name="lock" size={18} />
-        <span>Solo usamos metadatos: cuándo llegó un correo dirigido a cada persona y cuándo respondió. Nadie ve asuntos ni contenido de correos ajenos.
-          {d?.role !== 'admin' ? ' Ves tus números y los promedios de la organización.' : d && !d.showNames ? ' Los nombres están anonimizados.' : ''}</span>
-      </div>
-
-      {!d ? <Spinner /> : (
-        <>
-          <section className="tiles">
-            <div className="tile"><span className="tile-label">A tiempo, {d.role === 'miembro' ? 'organización' : 'alcance'}</span><span className="tile-value" style={{ color: color(d.scope.pct) }}>{d.role === 'miembro' ? (d.org.pct ?? '—') : (d.scope.pct ?? '—')}{(d.role === 'miembro' ? d.org.pct : d.scope.pct) !== null ? '%' : ''}</span><span className="small muted">{(d.role === 'miembro' ? d.org : d.scope).n} correos medidos</span></div>
-            <div className="tile"><span className="tile-label">Respuesta típica</span><span className="tile-value">{fmtHours(d.role === 'miembro' ? d.org.medianH : d.scope.medianH)}</span><span className="small muted">mediana ponderada</span></div>
-            <div className="tile"><span className="tile-label">Fuera de plazo ahora</span><span className="tile-value">{d.role === 'miembro' ? d.org.lateNow : d.scope.lateNow}</span><span className="small muted">en {(d.role === 'miembro' ? d.org : d.scope).count} personas</span></div>
-            {d.me ? <div className="tile" style={{ background: 'var(--accent-soft)' }}><span className="tile-label">Tú</span><span className="tile-value" style={{ color: color(d.me.pct) }}>{d.me.pct ?? '—'}{d.me.pct !== null ? '%' : ''}</span><span className="small muted">{fmtHours(d.me.medianH)} típico · {d.me.lateNow} fuera de plazo</span></div> : null}
-          </section>
-
-          {d.areas.length > 1 || d.role === 'admin' ? (
-            <section className="card pad col" style={{ gap: 10 }}>
-              <h2 style={{ fontSize: 16 }}>Por área</h2>
-              {d.areas.map((a) => (
-                <div key={a.name} className="col" style={{ gap: 4 }}>
-                  <div className="row small"><b className="grow">{a.name} <span className="muted" style={{ fontWeight: 400 }}>· {a.count} {a.count === 1 ? 'persona' : 'personas'}</span></b>
-                    <span className="num">{a.hidden ? 'Oculto: menos de 3 personas' : `${a.pct ?? '—'}${a.pct !== null ? '%' : ''} · ${fmtHours(a.medianH)} · ${a.lateNow} fuera de plazo`}</span></div>
-                  {!a.hidden ? <Bar pct={a.pct ?? 0} target={85} color={color(a.pct)} /> : null}
-                </div>
-              ))}
-            </section>
-          ) : null}
-
-          <section className="card" style={{ overflow: 'auto' }}>
-            <div className="row pad" style={{ paddingBottom: 8 }}><h2 className="grow" style={{ fontSize: 16 }}>Personas</h2>
-              <span className="small muted">Ordenar por</span>
-              <div className="seg">{([['pct', 'A tiempo'], ['medianH', 'Rapidez'], ['lateNow', 'Atrasos'], ['n', 'Volumen']] as const).map(([k, l]) => <button key={k} aria-pressed={sort === k} onClick={() => setSort(k)}>{l}</button>)}</div>
+    <div className="page perf">
+      <header className="page-head">
+        <div><h1 className="page-title">Rendimiento del equipo</h1><p className="page-sub">{me.org?.name || me.user.domain}. {role === 'admin' ? 'Vista de administrador.' : role === 'jefe' ? `Jefatura de ${d?.myArea || me.user.area || 'tu área'}.` : 'Tus indicadores y los promedios del equipo.'}</p></div>
+        <div className="page-actions"><Seg label="Período" value={days} onChange={setDays} options={[[7, '7 días'], [30, '30 días'], [90, '90 días']]} /></div>
+      </header>
+      {d && (role === 'admin' || role === 'jefe') && (
+        <div className="perf-controls">
+          <div className="perf-areas-filter">
+            <div className="perf-chips" aria-label="Área">
+              <Chip pressed={area === 'todas'} onClick={() => setArea('todas')}>Todas las áreas</Chip>
+              {[...new Set(d.people.map((p) => p.area))].map((a) => <Chip key={a} pressed={area === a} onClick={() => setArea(a)}>{a}</Chip>)}
+              <span className="perf-chips-sep" />
+              <Chip pressed={hide} onClick={() => setHide((h) => !h)}><EyeSlash size={15} aria-hidden="true" /> Ocultar nombres</Chip>
             </div>
-            <table className="table">
-              <thead><tr><th>Persona</th><th>Área</th><th style={{ width: '28%' }}>A tiempo</th><th className="r">Típico</th><th className="r">P90</th><th className="r">Medidos</th><th className="r">Fuera de plazo</th></tr></thead>
-              <tbody>
-                {people.map((p) => (
-                  <tr key={p.id} style={p.isMe ? { background: 'var(--accent-soft)' } : undefined}>
-                    <td><span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><Avatar name={p.name} size={26} />{p.name}</span></td>
-                    <td className="muted">{p.area}</td>
-                    <td>{!p.synced ? <span className="small muted">Aún no sincroniza</span> : <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><span style={{ flex: 1 }}><Bar pct={p.pct ?? 0} target={85} color={color(p.pct)} /></span><b className="num" style={{ width: 44, textAlign: 'right' }}>{p.pct ?? '—'}{p.pct !== null ? '%' : ''}</b>{p.prevPct !== null && p.pct !== null ? <span className="small" style={{ color: p.pct >= p.prevPct ? 'var(--good)' : 'var(--bad)' }}>{p.pct >= p.prevPct ? '▲' : '▼'}{Math.abs(p.pct - p.prevPct)}</span> : null}</span>}</td>
-                    <td className="r">{fmtHours(p.medianH)}</td><td className="r">{fmtHours(p.p90H)}</td><td className="r">{p.n}</td>
-                    <td className="r" style={{ color: p.lateNow ? 'var(--bad)' : undefined, fontWeight: p.lateNow ? 700 : 400 }}>{p.lateNow}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {d.people.some((p) => !p.synced) ? <p className="small muted pad" style={{ margin: 0 }}>Quien aparece «Aún no sincroniza» debe entrar a MetroMail una vez para que se calculen sus tiempos.</p> : null}
+          </div>
+        </div>
+      )}
+      <div className="perf-privacy">
+        <LockSimple size={18} aria-hidden="true" />
+        <span className="grow">Solo se usan metadatos: hora de llegada, hora de la primera respuesta y tipo de remitente. Nadie ve asuntos, contenido, adjuntos ni direcciones de los correos de otra persona.</span>
+        <button type="button" className="link-btn" onClick={() => go('settings', 'organizacion')}>Qué se mide <ArrowRight size={13} aria-hidden="true" /></button>
+      </div>
+      {!d || !scope ? <div className="card card-pad"><Skeleton lines={5} /></div> : (
+        <>
+          <section className="perf-tiles" aria-label="Indicadores">
+            <div className="card perf-tile is-hero">
+              <span className="perf-tile-label">Cumplimiento del SLA{role === 'miembro' ? ', organización' : ''}</span>
+              <div className="perf-gauge"><Gauge pct={scope.pct} target={GOAL} size={148}><span className="perf-gauge-value"><span className="num">{scope.pct ?? '—'}{scope.pct !== null && ' %'}</span></span></Gauge></div>
+              <span className="perf-tile-sub">{scope.ok.toLocaleString('es-CL')} de {scope.n.toLocaleString('es-CL')} correos. Meta {GOAL}&nbsp;%.</span>
+            </div>
+            <div className="card perf-tile"><span className="perf-tile-label">Primera respuesta típica</span><span className="perf-tile-value">{fmtHours(scope.medianH)}</span><span className="perf-tile-sub">Mediana ponderada por volumen de correo.</span></div>
+            <div className="card perf-tile"><span className="perf-tile-label">Correos atendidos</span><span className="perf-tile-value"><span className="num">{scope.n.toLocaleString('es-CL')}</span></span><span className="perf-tile-sub">{perDay.toFixed(1).replace('.', ',')} al día hábil.</span></div>
+            <div className="card perf-tile"><span className="perf-tile-label">Fuera de SLA ahora</span><span className="perf-tile-value"><span className="num">{scope.lateNow}</span></span><span className="perf-tile-sub">Solo el conteo. Nadie ve cuáles son.</span></div>
+            {d.me && role === 'miembro' ? (
+              <div className="card perf-tile"><span className="perf-tile-label">Tú</span><span className="perf-tile-value"><span className="num">{d.me.pct ?? '—'}{d.me.pct !== null && ' %'}</span></span><span className="perf-tile-sub">{fmtHours(d.me.medianH)} típico, {d.me.lateNow} fuera de plazo.</span></div>
+            ) : <div className="card perf-tile"><span className="perf-tile-label">Personas bajo la meta</span><span className="perf-tile-value"><span className="num">{below}</span></span><span className="perf-tile-sub">de {people.length} {people.length === 1 ? 'persona' : 'personas'} en esta vista.</span></div>}
           </section>
-          {me.user.role === 'admin' ? <button className="btn btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => go('settings', { tab: 'organizacion' })}>Configurar privacidad y áreas<Icon name="arrow" /></button> : null}
+          {people.length > 0 && (
+            <div className="perf-row">
+              <section className="card card-pad perf-bars" aria-label="Cumplimiento por persona">
+                <div className="card-head"><h2 className="card-title grow">Cumplimiento del SLA por persona</h2><span className="legend-target"><span className="legend-target-mark" />Meta {GOAL}&nbsp;%</span></div>
+                <ul className="pbar-list">
+                  {[...people].sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1)).map((p) => (
+                    <li key={p.id}>
+                      <div className="pbar">
+                        <Avatar name={nm(p)} color={hide ? undefined : colorFor(p.id)} />
+                        <span className="pbar-who"><span className="pbar-name ellipsis">{nm(p)}{p.isMe && !p.name.includes('(tú)') ? ' (tú)' : ''}</span><span className="pbar-area">{p.area}</span></span>
+                        <span className="pbar-meter">{p.synced ? <Meter value={p.pct ?? 0} target={GOAL} color={barColor(p.pct)} height={10} label={`${p.pct ?? '—'} % dentro del SLA`} /> : <span className="faint">Aún no sincroniza</span>}</span>
+                        <span className="pbar-pct num">{p.pct !== null ? `${p.pct} %` : '—'}</span>
+                        <span className="pbar-flag">{p.pct !== null && p.pct < GOAL && <Tag tone="warn">Bajo la meta</Tag>}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <section className="card card-pad perf-areas" aria-label="Cumplimiento por área">
+                <h2 className="card-title">Cumplimiento por área</h2>
+                <ul className="parea-list">
+                  {d.areas.map((a) => (
+                    <li key={a.name} className="parea">
+                      <div className="parea-top"><span className="parea-name">{a.name}</span><span className="parea-pct num">{a.hidden ? 'Oculto' : a.pct !== null ? `${a.pct} %` : '—'}</span></div>
+                      {!a.hidden && <Meter value={a.pct ?? 0} target={GOAL} color={barColor(a.pct)} label={`${a.name}: ${a.pct ?? '—'} %`} />}
+                      <p className="parea-text">{a.hidden ? 'Menos de 3 personas: el promedio se oculta para proteger la privacidad.' : `${a.count} ${a.count === 1 ? 'persona' : 'personas'}, ${a.n.toLocaleString('es-CL')} correos, ${fmtHours(a.medianH)} típico.`}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
+          )}
+          {people.length > 0 ? (
+            <section className="card perf-table-card" aria-label="Detalle por persona">
+              <div className="card-head perf-table-head"><h2 className="card-title grow">Detalle por persona</h2><span className="perf-ctl-hint"><ArrowsDownUp size={14} aria-hidden="true" /> Ordena con los encabezados</span></div>
+              <div className="table-wrap">
+                <table className="data-table perf-table">
+                  <thead><tr>{th('name', 'Persona', false)}{th('area', 'Área', false)}{th('n', 'Correos')}{th('pct', 'Dentro del SLA')}{th('medianH', 'Mediana')}{th('p90H', 'El 90 % en')}{th('lateNow', 'Fuera de SLA ahora')}{th('trend', 'Tendencia')}</tr></thead>
+                  <tbody>
+                    {sorted.map((p) => {
+                      const tr = p.pct !== null && p.prevPct !== null ? p.pct - p.prevPct : null;
+                      return (
+                        <tr key={p.id} className={p.isMe ? 'is-me' : undefined}>
+                          <td><span className="td-person"><Avatar name={nm(p)} color={hide ? undefined : colorFor(p.id)} size={28} /><span className="ellipsis">{nm(p)}</span></span></td>
+                          <td className="muted">{p.area}</td>
+                          <td className="is-num num">{p.n}</td>
+                          <td className={Q('is-num num', p.pct !== null && p.pct < GOAL && 'is-below')}>{p.pct !== null ? `${p.pct} %` : '—'}</td>
+                          <td className="is-num num">{fmtHours(p.medianH)}</td>
+                          <td className="is-num num">{fmtHours(p.p90H)}</td>
+                          <td className="is-num num">{p.lateNow}</td>
+                          <td className="is-num">{tr === null ? <span className="faint">—</span> : <span className={Q('trend', tr > 0 ? 'trend-ok' : tr < 0 ? 'trend-danger' : 'trend-slate')} aria-label={`${tr >= 0 ? 'Sube' : 'Baja'} ${Math.abs(tr)} puntos`}>{tr > 0 ? <CaretUp size={12} weight="bold" aria-hidden="true" /> : tr < 0 ? <CaretDown size={12} weight="bold" aria-hidden="true" /> : null}<span className="num">{Math.abs(tr)} {Math.abs(tr) === 1 ? 'pt' : 'pts'}</span></span>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : <div className="card"><Empty title="Sin personas en esta vista" text="Las personas aparecen cuando entran a MetroMail con su cuenta de la organización." tone="slate" /></div>}
         </>
       )}
     </div>

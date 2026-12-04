@@ -1,186 +1,258 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { MagnifyingGlass, CalendarBlank, SortDescending, FunnelSimple, CaretDown, Star, Paperclip, PushPin, Tray, PaperPlaneTilt, Archive, ClockCountdown, CheckCircle, ArrowClockwise, X } from '@phosphor-icons/react';
 import { useApp } from './App';
-import { api, ago, CAT_COLOR, isoWeek, localISODate, shortTime, STATE_META, type InboxItem, type State } from './lib';
-import { Avatar, Icon, Spinner } from './ui';
+import { api, CAT_TONE, CAT_VAR, CATS, dueOf, errMsg, plural, Q, rowTime, weekOf, weekRange, type InboxItem } from './lib';
+import { Avatar, Btn, Chip, DoneMark, Empty, IconBtn, Kbd, MenuItem, MenuLabel, Popover, Seg, SegIco, Skeleton, spring, Tag, type Icon } from './ui';
 import ThreadPane from './ThreadPane';
 
-type Filter = 'bandeja' | 'esperando' | 'apartado' | 'pospuesto';
-const FILTERS: [Filter, string][] = [['bandeja', 'Bandeja'], ['esperando', 'Esperando'], ['apartado', 'Apartados'], ['pospuesto', 'Pospuestos']];
-const CATS = ['Todas', 'Clientes', 'Equipo', 'Proveedores', 'Notificaciones', 'Boletines'];
-const active = (s: State) => s === 'pendiente' || s === 'gestion';
+type Filter = 'bandeja' | 'esperando' | 'apartado' | 'pospuesto' | 'finalizado';
+const FILTERS: [Filter, string][] = [['bandeja', 'Bandeja'], ['esperando', 'Esperando'], ['apartado', 'Apartados'], ['pospuesto', 'Pospuestos'], ['finalizado', 'Finalizados']];
+const EMPTY: Record<Filter, [string, string, Icon]> = {
+  bandeja: ['Bandeja en cero', 'Todo está gestionado. Lo que espera respuesta sigue en Seguimientos.', Tray],
+  esperando: ['Nada esperando', 'No hay conversaciones enviadas sin respuesta.', PaperPlaneTilt],
+  apartado: ['Nada apartado', 'Usa Apartar para dejar a mano algo sin fecha.', Archive],
+  pospuesto: ['Nada pospuesto', 'Lo pospuesto vuelve solo a la bandeja en su fecha.', ClockCountdown],
+  finalizado: ['Sin finalizados', 'Lo que finalices queda aquí con su historial.', CheckCircle],
+};
+const inFilter = (i: InboxItem, f: Filter) => (f === 'bandeja' ? i.state === 'pendiente' || i.state === 'gestion' : i.state === f);
+
+type Section = { key: string; title?: string; week?: { num: number; label: string; range: string; current: boolean }; items: InboxItem[]; collapsible?: boolean; bulk?: boolean };
 
 export default function Inbox() {
-  const { me, params, go, setCounts, toast } = useApp();
-  const [items, setItems] = useState<InboxItem[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [filter, setFilter] = useState<Filter>(() => (FILTERS.some((x) => x[0] === params.get('f')) ? params.get('f') as Filter : 'bandeja'));
-  const [cat, setCat] = useState('Todas');
-  const [q, setQ] = useState('');
-  const [searched, setSearched] = useState('');
-  const [groupBy, setGroupBy] = useState(me.settings.groupBy || 'semana');
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const selected = params.get('t');
+  const { inbox, refreshInbox, route, go, me, acct, accountOf, patchItem, toast } = useApp();
+  const [filter, setFilter] = useState<Filter>('bandeja');
+  const [cat, setCat] = useState('todas');
+  const [catOpen, setCatOpen] = useState(false);
+  const [groupBy, setGroupBy] = useState<'semana' | 'prioridad'>(me.settings.groupBy === 'prioridad' ? 'prioridad' : 'semana');
+  const [query, setQuery] = useState(route.params.get('q') || '');
+  const [search, setSearch] = useState<{ q: string; items: InboxItem[] | null } | null>(null);
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [narrow, setNarrow] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const selected = route.id;
 
-  const load = useCallback(async (query = '') => {
-    setLoading(true); setError('');
-    try {
-      const r = await api<{ items: InboxItem[] }>(`/api/inbox${query ? `?q=${encodeURIComponent(query)}` : ''}`);
-      setItems(r.items);
-      setSearched(query);
-      if (!query) setCounts({ inbox: r.items.filter((i) => active(i.state)).length });
-    } catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
-    finally { setLoading(false); }
-  }, [setCounts]);
+  useEffect(() => { const q = window.matchMedia('(max-width: 899px)'); const f = () => setNarrow(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []);
 
-  useEffect(() => { load(); }, [load]);
-
-  const select = (id: string | null) => {
-    const p: Record<string, string> = {};
-    if (id) p.t = id;
-    go('inbox', p);
-    if (id) setItems((xs) => xs?.map((x) => (x.id === id ? { ...x, unread: false } : x)) || xs);
+  // Búsqueda en todo Gmail (desde la paleta o con Enter).
+  const runSearch = async (q: string) => {
+    if (!q.trim()) { setSearch(null); return; }
+    setSearch({ q, items: null });
+    try { const r = await api<{ items: InboxItem[] }>(`/api/inbox?acct=${encodeURIComponent(acct)}&q=${encodeURIComponent(q)}`); setSearch({ q, items: r.items }); }
+    catch (e) { toast(errMsg(e), { tone: 'warn' }); setSearch(null); }
   };
+  useEffect(() => { const q = route.params.get('q'); if (q) { setQuery(q); runSearch(q); } }, [route.params.get('q')]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const patchItem = useCallback((id: string, ch: Partial<InboxItem>) => setItems((xs) => xs?.map((x) => (x.id === id ? { ...x, ...ch } : x)) || xs), []);
+  // Atajos de la lista.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') || e.metaKey || e.ctrlKey || document.querySelector('.overlay-root')) return;
+      if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); }
+      if (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const ids = Array.from(document.querySelectorAll<HTMLElement>('[data-thread-row]')).map((x) => x.dataset.threadRow!);
+        if (!ids.length) return;
+        const i = selected ? ids.indexOf(selected) : -1;
+        const n = e.key === 'j' || e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1) : Math.max(0, i - 1);
+        e.preventDefault();
+        go('inbox', ids[n]);
+        document.querySelector(`[data-thread-row="${CSS.escape(ids[n])}"]`)?.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [selected, go]);
 
-  const setGroup = async (g: string) => {
-    setGroupBy(g);
-    api('/api/settings', { method: 'PUT', body: { groupBy: g } }).catch(() => null);
-  };
+  const base = search ? search.items : inbox.items;
+  const nq = query.trim().toLowerCase();
+  const visible = useMemo(() => (base || []).filter((i) => (search || inFilter(i, filter)) && (cat === 'todas' || i.category === cat)
+    && (!nq || search || `${i.subject} ${i.fromName} ${i.fromEmail} ${i.snippet}`.toLowerCase().includes(nq))), [base, search, filter, cat, nq]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([f]) => [f, (inbox.items || []).filter((i) => inFilter(i, f)).length])), [inbox.items]);
+  const catCounts = useMemo(() => Object.fromEntries(CATS.map((c) => [c, (inbox.items || []).filter((i) => inFilter(i, filter) && i.category === c).length])), [inbox.items, filter]);
 
-  const visible = useMemo(() => (items || []).filter((i) => {
-    const okF = searched ? true : filter === 'bandeja' ? active(i.state) : i.state === filter;
-    return okF && (cat === 'Todas' || i.category === cat);
-  }), [items, filter, cat, searched]);
-
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([f]) => [f, (items || []).filter((i) => (f === 'bandeja' ? active(i.state) : i.state === f)).length])), [items]);
-
-  // Secciones: por semana (por defecto) o por prioridad estilo Spark.
-  const sections = useMemo(() => {
-    if (groupBy === 'semana' || searched || filter !== 'bandeja') {
+  const sections: Section[] = useMemo(() => {
+    const items = [...visible].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.date.localeCompare(a.date));
+    if (search) return items.length ? [{ key: 'res', title: `Resultados en todo el correo`, items }] : [];
+    if (groupBy === 'semana') {
       const by = new Map<string, InboxItem[]>();
-      visible.forEach((i) => { const k = isoWeek(i.date).monday; by.set(k, [...(by.get(k) || []), i]); });
-      const cur = isoWeek(new Date().toISOString());
-      return [...by.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, list]) => {
-        const w = isoWeek(list[0].date);
-        const diff = Math.round((new Date(cur.monday).getTime() - new Date(k).getTime()) / (7 * 86_400_000));
-        const end = new Date(new Date(k + 'T12:00:00Z').getTime() + 6 * 86_400_000);
-        const fmt = (d: Date) => new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(d);
-        return { key: k, week: w.week, current: diff === 0, title: diff === 0 ? 'Esta semana' : diff === 1 ? 'Semana pasada' : `Hace ${diff} semanas`, meta: `Del ${fmt(new Date(k + 'T12:00:00Z'))} al ${fmt(end)}. ${list.length} ${list.length === 1 ? 'conversación' : 'conversaciones'}`, items: list, collapsible: true, bulk: false };
+      items.forEach((i) => { const k = weekOf(i.date).key; by.set(k, [...(by.get(k) || []), i]); });
+      const cur = weekOf(new Date().toISOString());
+      return [...by.keys()].sort().reverse().map((k) => {
+        const w = weekOf(k + 'T12:00:00Z');
+        const diff = Math.round((new Date(cur.monday).getTime() - new Date(w.monday).getTime()) / (7 * 86_400_000));
+        const label = diff === 0 ? 'Esta semana' : diff === 1 ? 'Semana pasada' : `Hace ${diff} semanas`;
+        return { key: 'w' + k, week: { num: w.num, label, range: weekRange(w.monday, w.sunday), current: diff === 0 }, items: by.get(k)!, collapsible: true };
       });
     }
-    const people = ['Clientes', 'Equipo', 'Proveedores'];
-    return [
-      { key: 'pin', title: 'Fijados', items: visible.filter((i) => i.pinned) },
-      { key: 'vip', title: 'Prioritarios', items: visible.filter((i) => !i.pinned && i.vip) },
-      { key: 'people', title: 'Personas', items: visible.filter((i) => !i.pinned && !i.vip && people.includes(i.category)) },
-      { key: 'Notificaciones', title: 'Notificaciones', items: visible.filter((i) => !i.pinned && !i.vip && i.category === 'Notificaciones'), collapsible: true, bulk: true, closedByDefault: true },
-      { key: 'Boletines', title: 'Boletines', items: visible.filter((i) => !i.pinned && !i.vip && i.category === 'Boletines'), collapsible: true, bulk: true, closedByDefault: true },
-    ].filter((s) => s.items.length).map((s) => ({ week: 0, current: false, meta: '', ...s }));
-  }, [visible, groupBy, searched, filter]);
+    if (filter === 'bandeja' && cat === 'todas') {
+      const news = (i: InboxItem) => i.category === 'Notificaciones' || i.category === 'Boletines';
+      return [
+        { key: 'pin', title: 'Fijados', items: items.filter((i) => i.pinned) },
+        { key: 'vip', title: 'Prioritarios', items: items.filter((i) => !i.pinned && (i.vip || (i.followUpAt && dueOf(i.followUpAt)?.group !== 'proximo'))) },
+        { key: 'people', title: 'Personas', items: items.filter((i) => !i.pinned && !i.vip && !(i.followUpAt && dueOf(i.followUpAt)?.group !== 'proximo') && !news(i)) },
+        { key: 'Notificaciones', title: 'Notificaciones', items: items.filter((i) => !i.pinned && !i.vip && i.category === 'Notificaciones'), collapsible: true, bulk: true },
+        { key: 'Boletines', title: 'Boletines', items: items.filter((i) => !i.pinned && !i.vip && i.category === 'Boletines'), collapsible: true, bulk: true },
+      ].filter((s) => s.items.length);
+    }
+    const title = { bandeja: 'Activas', esperando: 'Esperando respuesta', apartado: 'Apartadas', pospuesto: 'Pospuestas', finalizado: 'Finalizadas' }[filter];
+    return items.length ? [{ key: 'all', title, items }] : [];
+  }, [visible, search, groupBy, filter, cat]);
 
-  const finishAll = async (list: InboxItem[]) => {
-    for (const i of list) patchItem(i.id, { state: 'finalizado' });
-    let failed = 0;
-    for (const i of list) { try { await api(`/api/threads/${i.id}/state`, { body: { state: 'finalizado' } }); } catch { failed++; } }
-    toast(failed ? `No se pudieron finalizar ${failed}` : `${list.length} finalizadas y archivadas en Gmail`, { error: !!failed });
+  const setGroup = (g: 'semana' | 'prioridad') => { setGroupBy(g); api('/api/settings', { method: 'PUT', body: { groupBy: g } }).catch(() => null); };
+
+  const finishAll = async (items: InboxItem[], title: string) => {
+    items.forEach((i) => patchItem(i.id, { state: 'finalizado' }));
+    toast(`${items.length} ${plural(items.length, 'conversación finalizada', 'conversaciones finalizadas')} en ${title}`, { tone: 'ok', undo: () => items.forEach((i) => { patchItem(i.id, { state: i.state }); api(`/api/threads/${encodeURIComponent(i.id)}/state`, { body: { state: i.state === 'pospuesto' ? 'pendiente' : i.state } }).catch(() => null); }) });
+    for (const i of items) await api(`/api/threads/${encodeURIComponent(i.id)}/state`, { body: { state: 'finalizado' } }).catch(() => null);
   };
 
-  const sel = items?.find((i) => i.id === selected) || null;
+  const acctObj = acct !== 'todas' ? accountOf(acct) : undefined;
+  const loading = !base;
+  const thread = selected ? <ThreadPane key={selected} id={selected} narrow={narrow} /> : null;
 
   return (
     <div className="inbox">
       <header className="inbox-head">
-        <div className="row" style={{ gap: 12 }}>
-          <h1 style={{ fontSize: 24 }} className="grow">Smart Inbox</h1>
-          <form className="row" role="search" onSubmit={(e) => { e.preventDefault(); load(q.trim()); }} style={{ flex: '0 1 380px', minWidth: 220 }}>
-            <label className="row grow" style={{ border: '1px solid var(--ctl)', borderRadius: 10, padding: '0 10px', height: 40, background: 'var(--surface-2)', flexWrap: 'nowrap' }}>
-              <Icon name="search" /><span className="sr">Buscar en Gmail</span>
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar en todo Gmail" style={{ border: 0, background: 'transparent', flex: 1, minWidth: 0, height: 36 }} />
-            </label>
-            {searched ? <button type="button" className="btn btn-sm" onClick={() => { setQ(''); load(); }}>Limpiar</button> : null}
-          </form>
-          <div className="seg" role="group" aria-label="Agrupar">
-            <button aria-pressed={groupBy === 'semana'} onClick={() => setGroup('semana')}>Por semana</button>
-            <button aria-pressed={groupBy === 'prioridad'} onClick={() => setGroup('prioridad')}>Por prioridad</button>
+        <div className="inbox-head-row">
+          <div className="inbox-title-wrap">
+            <h1 className="inbox-title">{acctObj ? <><span className="acct-dot" style={{ background: acctObj.color, width: 10, height: 10, display: 'inline-block', marginRight: 10, verticalAlign: 'middle' }} aria-hidden="true" />{acctObj.label}</> : 'Smart Inbox'}</h1>
           </div>
-          <button className="btn btn-sm" onClick={() => load(searched)} disabled={loading} aria-label="Actualizar"><Icon name="refresh" />{loading ? 'Actualizando…' : 'Actualizar'}</button>
+          <label className="search">
+            <MagnifyingGlass size={17} aria-hidden="true" />
+            <span className="sr-only">Buscar en el Smart Inbox</span>
+            <input ref={searchRef} id="inbox-search" placeholder="Buscar remitente, asunto o contenido" autoComplete="off" type="search" value={query}
+              onChange={(e) => { setQuery(e.target.value); if (!e.target.value) setSearch(null); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') runSearch(query); if (e.key === 'Escape') { setQuery(''); setSearch(null); (e.target as HTMLInputElement).blur(); } }} />
+            {query ? <button type="button" className="search-clear" aria-label="Limpiar búsqueda" onClick={() => { setQuery(''); setSearch(null); go('inbox', selected); }}><X size={14} weight="bold" aria-hidden="true" /></button> : <Kbd>/</Kbd>}
+          </label>
+          <Seg size="sm" label="Agrupar conversaciones" value={groupBy} onChange={setGroup} options={[['semana', <SegIco key="s" icon={CalendarBlank}>Por semana</SegIco>], ['prioridad', <SegIco key="p" icon={SortDescending}>Por prioridad</SegIco>]]} />
+          <IconBtn icon={ArrowClockwise} label="Actualizar" onClick={() => refreshInbox()} className={inbox.loading ? 'is-spinning' : undefined} />
         </div>
-        {!searched ? (
-          <div className="row" style={{ gap: 6 }}>
-            {FILTERS.map(([f, l]) => <button key={f} className="pill" aria-pressed={filter === f} onClick={() => setFilter(f)}>{l} <span style={{ opacity: 0.7 }}>{counts[f]}</span></button>)}
-            <span style={{ width: 1, height: 24, background: 'var(--line)', margin: '0 6px' }} />
-            {CATS.map((c) => <button key={c} className="pill accent" aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}
+        <div className="inbox-filters">
+          <div className="filter-scroll" data-fade="">
+            <Seg label="Estado de gestión" value={filter} onChange={(f) => { setFilter(f); setSearch(null); }} options={FILTERS.map(([f, l]) => [f, l, counts[f]])} />
           </div>
-        ) : <p className="muted">Resultados de «{searched}» en todo Gmail.</p>}
+          <span className="filters-sep" aria-hidden="true" />
+          <div className="pop-anchor cat-menu">
+            <button type="button" className={Q('chip cat-trigger', cat !== 'todas' && 'is-on')} data-pop-trigger aria-haspopup="menu" aria-expanded={catOpen} onClick={() => setCatOpen((o) => !o)}>
+              <FunnelSimple size={14} aria-hidden="true" />
+              <span className="chip-label">{cat === 'todas' ? 'Todas las categorías' : cat}</span>
+              <span className="chip-count num">{cat === 'todas' ? counts[filter] : catCounts[cat]}</span>
+              <CaretDown size={12} className="cat-caret" aria-hidden="true" />
+            </button>
+            <Popover open={catOpen} onClose={() => setCatOpen(false)} width={240} label="Categorías">
+              <MenuLabel>Categoría</MenuLabel>
+              <MenuItem role="menuitemradio" checked={cat === 'todas'} onSelect={() => { setCat('todas'); setCatOpen(false); }} hint={counts[filter]}>Todas las categorías</MenuItem>
+              {CATS.map((c) => (
+                <MenuItem key={c} role="menuitemradio" checked={cat === c} onSelect={() => { setCat(c); setCatOpen(false); }} hint={catCounts[c]}>
+                  <span className="menu-cat"><span className="cat-swatch" style={{ background: CAT_VAR[c] }} />{c}</span>
+                </MenuItem>
+              ))}
+            </Popover>
+          </div>
+        </div>
+        {inbox.errors.length > 0 && (
+          <div className="banner" role="alert" style={{ marginTop: 10 }}>
+            <div className="banner-in">
+              <span className="grow">No pudimos leer {inbox.errors.map((e) => e.email).join(', ')}: {inbox.errors[0].message}</span>
+              <Btn size="sm" variant="secondary" onClick={() => go('settings', 'cuentas')}>Revisar cuentas</Btn>
+            </div>
+          </div>
+        )}
       </header>
       <div className="inbox-body">
-        <section className="list" aria-label="Conversaciones">
-          {error ? <div className="banner bad" style={{ margin: 16 }}>{error} <button className="btn btn-sm" onClick={() => load(searched)}>Reintentar</button></div> : null}
-          {!items && !error ? <div style={{ padding: 24 }}><Spinner label="Leyendo tu Gmail…" /></div> : null}
-          {sections.map((s) => {
-            const isOpen = s.key in open ? open[s.key] : !(s as { closedByDefault?: boolean }).closedByDefault;
+        <section className="tlist" aria-label="Conversaciones">
+          {loading ? <div style={{ padding: 20 }}><Skeleton lines={6} /></div> : !sections.length ? (
+            search ? <Empty icon={MagnifyingGlass} title="Sin resultados" text={`No encontramos «${search.q}» en ${acctObj ? acctObj.label : 'tus cuentas'}.`} tone="slate" />
+              : filter === 'bandeja' && cat === 'todas' && !nq ? <div className="empty inbox-zero"><DoneMark /><p className="empty-title">{EMPTY.bandeja[0]}</p><p className="empty-text">{EMPTY.bandeja[1]}</p></div>
+                : <Empty icon={EMPTY[filter][2]} title={cat === 'todas' ? EMPTY[filter][0] : `Nada en ${cat}`} text={nq ? <>Nada coincide en esta vista. <button type="button" className="link-btn" onClick={() => runSearch(query)}>Buscar en todo el correo</button></> : EMPTY[filter][1]} tone="slate" />
+          ) : sections.map((s) => {
+            const open = !(s.collapsible && closed[s.key] === true) && !(s.bulk && closed[s.key] !== false);
             return (
-              <div key={s.key}>
+              <div key={s.key} className="tsec">
                 {s.week ? (
-                  <div className="week-head">
-                    <span className={'week-num' + (s.current ? ' current' : '')} aria-hidden="true">{s.week}</span>
-                    <span className="grow col" style={{ gap: 2 }}><span style={{ fontSize: 16, fontWeight: 700 }}>{s.title}</span><span className="muted" style={{ fontSize: 13 }}>Semana {s.week}. {s.meta}</span></span>
-                    <button className="btn btn-sm" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>{isOpen ? 'Ocultar' : 'Ver'}</button>
+                  <div className="tsec-week">
+                    <span className={Q('week-num num', s.week.current && 'is-current')} aria-hidden="true">{s.week.num}</span>
+                    <span className="grow"><span className="week-label">{s.week.label}</span><span className="week-meta">Semana {s.week.num}, {s.week.range}. {s.items.length} {plural(s.items.length, 'conversación', 'conversaciones')}</span></span>
+                    <SecToggle open={open} onClick={() => setClosed((c) => ({ ...c, [s.key]: open }))} />
                   </div>
                 ) : (
-                  <div className="sec-head">
-                    <span className="grow">{s.title} ({s.items.length})</span>
-                    {s.bulk && filter === 'bandeja' ? <button className="btn btn-ghost btn-sm" style={{ color: 'var(--good)' }} onClick={() => finishAll(s.items)}>Finalizar todas</button> : null}
-                    {s.collapsible ? <button className="btn btn-sm" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [s.key]: !isOpen }))}>{isOpen ? 'Ocultar' : 'Ver'}</button> : null}
+                  <div className="tsec-head">
+                    <span className="grow">{s.title} <span className="faint num">{s.items.length}</span></span>
+                    {s.bulk && filter === 'bandeja' && <button type="button" className="link-btn link-ok" onClick={() => finishAll(s.items, s.title!)}>Finalizar todas</button>}
+                    {s.collapsible && <SecToggle open={open} onClick={() => setClosed((c) => ({ ...c, [s.key]: open }))} />}
                   </div>
                 )}
-                {isOpen ? s.items.map((t) => <Row key={t.id} t={t} current={t.id === selected} onClick={() => select(t.id)} />) : null}
+                <AnimatePresence initial={false}>
+                  {open && (
+                    <motion.ul className="trows" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
+                      {s.items.map((i) => <Row key={i.id} item={i} selected={i.id === selected} onOpen={() => { go('inbox', i.id); if (i.unread) patchItem(i.id, { unread: false }); }} />)}
+                    </motion.ul>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}
-          {items && !sections.length ? (
-            <div className="empty"><Icon name="check" size={36} /><strong>{searched ? 'Sin resultados' : filter === 'bandeja' ? 'Bandeja en cero' : 'Nada aquí'}</strong><span>{searched ? 'Prueba con otras palabras.' : filter === 'bandeja' ? 'Todo está gestionado. Lo que espera respuesta sigue en Seguimientos.' : 'No hay conversaciones con este estado.'}</span></div>
-          ) : null}
         </section>
-        <section className="detail" aria-label="Detalle">
-          {selected ? <ThreadPane key={selected} id={selected} item={sel} onPatch={(ch) => patchItem(selected, ch)} onLeave={(nextId) => select(nextId)} siblings={visible.map((v) => v.id)} /> : (
-            <div className="empty" style={{ paddingTop: 100 }}><strong>Selecciona una conversación</strong><span>Leer un correo no lo finaliza: sigue pendiente hasta que decidas qué hacer.</span></div>
-          )}
-        </section>
+        {narrow ? thread && <div className="thread-sheet">{thread}</div> : thread || (
+          <section className="thread thread-empty" aria-label="Detalle de la conversación">
+            <Empty icon={Tray} title="Elige una conversación" text="Su resumen, las tareas y los seguimientos aparecen aquí." tone="slate">
+              <p className="hint-keys"><Kbd>J</Kbd><Kbd>K</Kbd> para moverte, <Kbd>E</Kbd> para finalizar, <Kbd>/</Kbd> para buscar</p>
+            </Empty>
+          </section>
+        )}
       </div>
     </div>
   );
 }
 
-function Row({ t, current, onClick }: { t: InboxItem; current: boolean; onClick: () => void }) {
-  const st = STATE_META[t.state];
-  let chip = t.state !== 'pendiente' ? st.label : '';
-  if (t.state === 'esperando' && t.waitingSince) chip = `Esperando hace ${ago(t.waitingSince)}`;
-  if (t.state === 'pospuesto' && t.snoozeUntil) chip = `Vuelve ${shortTime(t.snoozeUntil)}`;
-  const fuOver = t.followUpAt && new Date(t.followUpAt) < new Date();
+function SecToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
   return (
-    <button className={'trow' + (t.unread ? ' unread' : '')} aria-current={current} onClick={onClick}>
-      <span className="avatar" aria-hidden="true" style={{ width: 36, height: 36, fontSize: 12, background: CAT_COLOR[t.category] || '#4A4F5A' }}>{(t.fromName || '?').replace(/[^\p{L}\s]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'}</span>
-      <span className="grow col" style={{ gap: 2 }}>
-        <span className="t-top">
-          {t.unread ? <span className="dot" aria-label="No leído" /> : null}
-          <span className="t-name">{t.lastFromMe ? `Para: ${t.fromName}` : t.fromName}</span>
-          {t.vip ? <span style={{ color: '#D99A0B' }} aria-label="Prioritario"><Icon name="star" size={14} /></span> : null}
-          {t.pinned ? <span className="muted" aria-label="Fijado"><Icon name="pin" size={14} /></span> : null}
-          {t.messageCount > 1 ? <span className="muted small">{t.messageCount}</span> : null}
-          <span className="spacer" /><span className="muted small" style={{ flex: 'none' }}>{shortTime(t.date)}</span>
-        </span>
-        <span className="t-subj">{t.subject}</span>
-        <span className="t-snip">{t.snippet}</span>
-        <span className="row" style={{ gap: 6, marginTop: 4 }}>
-          <span className="chip">{t.category}</span>
-          {chip ? <span className={`chip ${st.cls}`}>{chip}</span> : null}
-          {t.followUpAt ? <span className={`chip ${fuOver ? 'red' : 'amber'}`}>Recordatorio {localISODate(new Date(t.followUpAt)) === localISODate(new Date()) ? 'hoy' : shortTime(t.followUpAt)}</span> : null}
-        </span>
-      </span>
+    <button type="button" className="sec-toggle" aria-expanded={open} onClick={onClick}>
+      {open ? 'Ocultar' : 'Mostrar'}
+      <motion.span style={{ display: 'inline-grid' }} animate={{ rotate: open ? 0 : -90 }} transition={spring}><CaretDown size={13} weight="bold" aria-hidden="true" /></motion.span>
     </button>
   );
 }
+
+function Row({ item: i, selected, onOpen }: { item: InboxItem; selected: boolean; onOpen: () => void }) {
+  const { accountOf, me } = useApp();
+  const a = accountOf(i.accountId);
+  const fu = dueOf(i.followUpAt);
+  const snooze = i.state === 'pospuesto' && i.snoozeUntil ? dueOf(i.snoozeUntil) : null;
+  return (
+    <li className="trow-wrap">
+      <div className="trow-drag">
+        <button type="button" className={Q('trow', selected && 'is-selected', i.unread && 'is-unread')} data-thread-row={i.id} aria-current={selected ? 'true' : undefined} onClick={onOpen}>
+          {selected && <motion.span layoutId="trow-sel" className="trow-sel" transition={{ type: 'spring', bounce: 0, duration: 0.24 }} />}
+          <span className="trow-av">
+            <Avatar name={i.fromName} color={CAT_VAR[i.category]} />
+            {i.unread && <span className="unread-dot" aria-label="No leído" role="img" />}
+          </span>
+          <span className="trow-main">
+            <span className="trow-line1">
+              <span className="trow-name ellipsis">{i.lastFromMe && !i.toMe ? `Para: ${i.fromName}` : i.fromName}{i.messageCount > 1 && <span className="faint num" style={{ marginLeft: 6, fontWeight: 500 }}>{i.messageCount}</span>}</span>
+              {i.vip && <Star size={14} weight="fill" className="ico-vip" aria-label="Prioritario" role="img" />}
+              {i.pinned && <PushPin size={14} weight="fill" className="ico-pin" aria-label="Fijado" role="img" />}
+              {i.hasFiles && <Paperclip size={13} className="ico-clip" aria-label="Con adjuntos" role="img" />}
+              <span className="trow-time num">{rowTime(i.date)}</span>
+            </span>
+            <span className="trow-subject ellipsis">{i.subject}</span>
+            <span className="trow-snippet ellipsis">{i.ai?.summary || i.snippet}</span>
+            <span className="trow-tags">
+              <Tag tone={CAT_TONE[i.category] || 'slate'}>{i.category}</Tag>
+              {a && me.accounts.length > 1 && <span className="acct-tag"><span className="acct-dot" aria-hidden="true" style={{ background: a.color }} />{a.label}</span>}
+              {i.state === 'gestion' && <Tag tone="violet">En gestión</Tag>}
+              {i.state === 'esperando' && i.waitingSince && <Tag tone="warn">Esperando desde {rowTime(i.waitingSince).toLowerCase()}</Tag>}
+              {snooze && <Tag tone="teal">Vuelve {snooze.label.toLowerCase()}</Tag>}
+              {fu && <Tag tone={fu.tone}>{fu.label}</Tag>}
+              {i.muted && <Tag tone="outline">Silenciado</Tag>}
+            </span>
+          </span>
+        </button>
+      </div>
+    </li>
+  );
+}
+

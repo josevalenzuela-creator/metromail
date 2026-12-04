@@ -17,16 +17,28 @@ export const users = pgTable('users', {
   lastSeenAt: now('last_seen_at'),
 });
 
+/** Buzones conectados. Una persona puede tener varias cuentas de Google. */
 export const accounts = pgTable('accounts', {
-  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  id: id(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   email: text('email').notNull(),
+  provider: text('provider').notNull().default('google'),
+  label: text('label').notNull(),
+  color: text('color').notNull().default('#E8590C'),
+  displayName: text('display_name'),
+  sigNewId: text('sig_new_id'),
+  sigReplyId: text('sig_reply_id'),
+  unified: boolean('unified').notNull().default(true),
+  orgMetrics: boolean('org_metrics').notNull().default(true),
   accessToken: text('access_token').notNull(),
   refreshToken: text('refresh_token').notNull(),
   expiresAt: ts('expires_at').notNull(),
   scope: text('scope').notNull(),
   labelMap: jsonb('label_map').$type<Record<string, string>>().notNull().default({}),
+  lastSyncAt: ts('last_sync_at'),
+  createdAt: now('created_at'),
   updatedAt: now('updated_at'),
-});
+}, (t) => [uniqueIndex('accounts_user_email').on(t.userId, t.email)]);
 
 export type SlaTargets = { Clientes: number; Equipo: number; Proveedores: number };
 
@@ -46,6 +58,7 @@ export const userSettings = pgTable('user_settings', {
 export const threadStates = pgTable('thread_states', {
   id: id(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   threadId: text('thread_id').notNull(),
   state: text('state').notNull().default('pendiente'),
   stateAt: now('state_at'),
@@ -56,12 +69,13 @@ export const threadStates = pgTable('thread_states', {
   followUpAt: ts('follow_up_at'),
   followUpNote: text('follow_up_note'),
   waitingSince: ts('waiting_since'),
-}, (t) => [uniqueIndex('thread_states_user_thread').on(t.userId, t.threadId), index('thread_states_user_state').on(t.userId, t.state)]);
+}, (t) => [uniqueIndex('thread_states_account_thread').on(t.accountId, t.threadId), index('thread_states_user_state').on(t.userId, t.state)]);
 
 export type AiInsight = { summary: string; requests: string[]; commitments: string[]; priority: string; nextAction: string; model: string };
 
 export const threadCache = pgTable('thread_cache', {
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   threadId: text('thread_id').notNull(),
   historyId: text('history_id').notNull(),
   subject: text('subject').notNull(),
@@ -73,9 +87,10 @@ export const threadCache = pgTable('thread_cache', {
   messageCount: integer('message_count').notNull(),
   lastFromMe: boolean('last_from_me').notNull(),
   toMe: boolean('to_me').notNull().default(true),
+  hasFiles: boolean('has_files').notNull().default(false),
   ai: jsonb('ai').$type<AiInsight>(),
   updatedAt: now('updated_at'),
-}, (t) => [primaryKey({ columns: [t.userId, t.threadId] }), index('thread_cache_user_date').on(t.userId, t.date)]);
+}, (t) => [primaryKey({ columns: [t.accountId, t.threadId] }), index('thread_cache_user_date').on(t.userId, t.date)]);
 
 export const signatures = pgTable('signatures', {
   id: id(),
@@ -93,16 +108,18 @@ export const signatures = pgTable('signatures', {
 export const slaEvents = pgTable('sla_events', {
   id: id(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   messageId: text('message_id').notNull(),
   threadId: text('thread_id').notNull(),
   receivedAt: ts('received_at').notNull(),
   repliedAt: ts('replied_at'),
   senderType: text('sender_type').notNull(),
   toMe: boolean('to_me').notNull().default(true),
-}, (t) => [uniqueIndex('sla_events_user_msg').on(t.userId, t.messageId), index('sla_events_user_received').on(t.userId, t.receivedAt)]);
+}, (t) => [uniqueIndex('sla_events_account_msg').on(t.accountId, t.messageId), index('sla_events_user_received').on(t.userId, t.receivedAt)]);
 
 export const slaSync = pgTable('sla_sync', {
-  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: text('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   pending: jsonb('pending').$type<string[]>().notNull().default([]),
   processed: integer('processed').notNull().default(0),
   total: integer('total').notNull().default(0),
@@ -142,6 +159,7 @@ export const tasks = pgTable('tasks', {
   createdById: text('created_by_id').notNull(),
   threadId: text('thread_id'),
   threadOwnerId: text('thread_owner_id'),
+  threadAccountId: text('thread_account_id'),
   threadSubject: text('thread_subject'),
   threadFrom: text('thread_from'),
   threadSummary: text('thread_summary'),

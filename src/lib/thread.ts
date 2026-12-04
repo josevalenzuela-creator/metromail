@@ -28,8 +28,9 @@ export function stripQuoted(text: string): string {
   return (cut > 0 ? text.slice(0, cut) : text).trim();
 }
 
-export async function loadThreadView(userId: string, me: string, threadId: string) {
-  const t: GThread = await getThread(userId, threadId, 'full');
+export async function loadThreadView(acct: { id: string; email: string }, threadId: string) {
+  const me = acct.email;
+  const t: GThread = await getThread(acct.id, threadId, 'full');
   const msgs = [...(t.messages || [])].sort((a, b) => Number(a.internalDate) - Number(b.internalDate));
   let inlineBudget = 1_500_000;
   const views: MessageView[] = [];
@@ -40,7 +41,7 @@ export async function loadThreadView(userId: string, me: string, threadId: strin
     for (const a of attachments.filter((x) => x.contentId && body.includes(`cid:${x.contentId}`))) {
       if (a.size > inlineBudget) continue;
       try {
-        const data = await getAttachment(userId, m.id, a.attachmentId);
+        const data = await getAttachment(acct.id, m.id, a.attachmentId);
         inlineBudget -= a.size;
         const b64 = data.data.replace(/-/g, '+').replace(/_/g, '/');
         body = body.split(`cid:${a.contentId}`).join(`data:${a.mimeType};base64,${b64}`);

@@ -6,12 +6,13 @@ import { sendRaw } from '@/lib/gmail';
 import { loadThreadView } from '@/lib/thread';
 import { setThreadState, STATES, type State } from '@/lib/inbox';
 import { db, schema } from '@/lib/db';
+import { accountFor, primaryAccount, resolveThread, threadKey } from '@/lib/accounts';
 
 export const maxDuration = 60;
 
 type Body = {
   to: string; cc?: string; subject?: string; body: string;
-  signatureId?: string | null; threadId?: string | null;
+  signatureId?: string | null; threadId?: string | null; accountId?: string | null;
   after?: State | 'none'; attachments?: MimeFile[];
 };
 
@@ -33,9 +34,16 @@ export const POST = api(async (req: Request) => {
   }
   const s = renderSignature(sig);
 
-  let subject = (b.subject || '').trim(), inReplyTo: string | undefined, references: string | undefined, quoteHtml = '', quoteText = '';
+  // Cuenta de envío: la del hilo al responder; si no, la elegida o la principal.
+  let acct = b.accountId ? await accountFor(user, b.accountId) : await primaryAccount(user);
+  let gmailThreadId: string | undefined;
   if (b.threadId) {
-    const view = await loadThreadView(user.id, user.email, b.threadId);
+    const r = await resolveThread(user, b.threadId);
+    acct = r.acct; gmailThreadId = r.threadId;
+  }
+  let subject = (b.subject || '').trim(), inReplyTo: string | undefined, references: string | undefined, quoteHtml = '', quoteText = '';
+  if (gmailThreadId) {
+    const view = await loadThreadView(acct, gmailThreadId);
     const last = view.messages[view.messages.length - 1];
     if (last) {
       inReplyTo = last.messageIdHeader || undefined;
@@ -52,13 +60,14 @@ export const POST = api(async (req: Request) => {
 
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#202124">${textToHtml(b.body || '')}${s.html ? `<br><br>${s.html}` : ''}</div>${quoteHtml}`;
   const text = `${b.body || ''}${s.text ? `\n\n${s.text}` : ''}${quoteText}`;
-  const from = user.name ? `${user.name} <${user.email}>` : user.email;
+  const name = acct.displayName || user.name;
+  const from = name ? `${name} <${acct.email}>` : acct.email;
 
   const mime = buildMime({ from, to: recipients.join(', '), cc: b.cc, subject, text, html, inReplyTo, references, inline: s.inline, attachments: files });
-  const sent = await sendRaw(user.id, toBase64Url(mime), b.threadId || undefined);
+  const sent = await sendRaw(acct.id, toBase64Url(mime), gmailThreadId);
 
   if (b.after && b.after !== 'none' && STATES.includes(b.after)) {
-    await setThreadState(user, sent.threadId, b.after).catch((e) => console.warn('No se pudo aplicar el estado', e));
+    await setThreadState(acct, sent.threadId, b.after).catch((e) => console.warn('No se pudo aplicar el estado', e));
   }
-  return Response.json({ ok: true, threadId: sent.threadId, messageId: sent.id });
+  return Response.json({ ok: true, threadId: threadKey(acct.id, sent.threadId), messageId: sent.id });
 });

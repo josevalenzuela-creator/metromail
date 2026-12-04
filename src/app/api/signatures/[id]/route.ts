@@ -22,5 +22,7 @@ export const DELETE = api(async (_req: Request, ctx: Ctx) => {
   if (s && (s.sigNewId === id || s.sigReplyId === id)) {
     await db().update(schema.userSettings).set({ sigNewId: s.sigNewId === id ? null : s.sigNewId, sigReplyId: s.sigReplyId === id ? null : s.sigReplyId }).where(eq(schema.userSettings.userId, user.id));
   }
+  await db().update(schema.accounts).set({ sigNewId: null }).where(and(eq(schema.accounts.userId, user.id), eq(schema.accounts.sigNewId, id)));
+  await db().update(schema.accounts).set({ sigReplyId: null }).where(and(eq(schema.accounts.userId, user.id), eq(schema.accounts.sigReplyId, id)));
   return Response.json({ ok: true });
 });

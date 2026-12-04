@@ -5,6 +5,7 @@ import { buildMime, toBase64Url } from './mime';
 import { sendRaw } from './gmail';
 import { appUrl } from './google';
 import { escapeHtml } from './signature';
+import { primaryAccount } from './accounts';
 
 export type TaskRow = typeof schema.tasks.$inferSelect;
 
@@ -60,7 +61,7 @@ export function firstName(u: { name: string | null; email: string }) {
 /** Avisa por correo (desde la cuenta de quien invita) que lo sumaron a una tarea. */
 export async function notifyTask(from: SessionUser, toEmail: string, task: { id: string; title: string }, kind: 'asignada' | 'invitado' | 'recordatorio' | 'mencion', extra = '') {
   if (toEmail.toLowerCase() === from.email.toLowerCase()) return;
-  const link = `${appUrl()}/app?v=tasks&task=${task.id}`;
+  const link = `${appUrl()}/app#/tareas/${task.id}`;
   const who = from.name || from.email;
   const lines: Record<typeof kind, string> = {
     asignada: `${who} te asignó una tarea en MetroMail:`,
@@ -69,10 +70,11 @@ export async function notifyTask(from: SessionUser, toEmail: string, task: { id:
     mencion: `${who} te mencionó en una tarea en MetroMail:`,
   };
   const text = `${lines[kind]}\n\n«${task.title}»\n${extra ? `\n${extra}\n` : ''}\nÁbrela aquí: ${link}\n\nSolo verás esta tarea, no la bandeja de ${who}.`;
-  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#202124"><p>${escapeHtml(lines[kind])}</p><p style="font-size:16px"><b>${escapeHtml(task.title)}</b></p>${extra ? `<p style="color:#536173">${escapeHtml(extra)}</p>` : ''}<p><a href="${link}" style="display:inline-block;background:#1546C9;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Abrir la tarea</a></p><p style="font-size:12px;color:#536173">Solo verás esta tarea, no la bandeja de ${escapeHtml(who)}.</p></div>`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#202124"><p>${escapeHtml(lines[kind])}</p><p style="font-size:16px"><b>${escapeHtml(task.title)}</b></p>${extra ? `<p style="color:#536173">${escapeHtml(extra)}</p>` : ''}<p><a href="${link}" style="display:inline-block;background:#F05A00;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Abrir la tarea</a></p><p style="font-size:12px;color:#536173">Solo verás esta tarea, no la bandeja de ${escapeHtml(who)}.</p></div>`;
   const subject = kind === 'recordatorio' ? `Recordatorio: ${task.title}` : `Tarea: ${task.title}`;
   try {
-    await sendRaw(from.id, toBase64Url(buildMime({ from: from.name ? `${from.name} <${from.email}>` : from.email, to: toEmail, subject, text, html })));
+    const acct = await primaryAccount(from);
+    await sendRaw(acct.id, toBase64Url(buildMime({ from: from.name ? `${from.name} <${from.email}>` : from.email, to: toEmail, subject, text, html })));
   } catch (e) {
     console.warn('No se pudo enviar el aviso de tarea', e);
   }

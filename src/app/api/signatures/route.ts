@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { api, requireUser } from '@/lib/session';
 import { validateSig } from '@/lib/sigvalidate';
 import { db, schema } from '@/lib/db';
@@ -18,5 +18,8 @@ export const POST = api(async (req: Request) => {
   const [sig] = await db().insert(schema.signatures).values({ userId: user.id, ...v }).returning();
   const s = await getSettings(user.id);
   if (!s.sigNewId || !s.sigReplyId) await db().update(schema.userSettings).set({ sigNewId: s.sigNewId || sig.id, sigReplyId: s.sigReplyId || sig.id }).where(eq(schema.userSettings.userId, user.id));
+  // Las cuentas sin firma toman la primera que se crea.
+  await db().update(schema.accounts).set({ sigNewId: sig.id }).where(and(eq(schema.accounts.userId, user.id), isNull(schema.accounts.sigNewId)));
+  await db().update(schema.accounts).set({ sigReplyId: sig.id }).where(and(eq(schema.accounts.userId, user.id), isNull(schema.accounts.sigReplyId)));
   return Response.json({ signature: sig });
 });

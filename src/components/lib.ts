@@ -5,16 +5,25 @@ export type State = 'pendiente' | 'gestion' | 'esperando' | 'pospuesto' | 'apart
 export type AiInsight = { summary: string; requests: string[]; commitments: string[]; priority: string; nextAction: string; model: string };
 
 export type InboxItem = {
-  id: string; subject: string; fromName: string; fromEmail: string; snippet: string; date: string; unread: boolean;
-  messageCount: number; lastFromMe: boolean; toMe: boolean; category: string; vip: boolean; state: State; stateAt: string | null;
-  pinned: boolean; muted: boolean; snoozeUntil: string | null; followUpAt: string | null; followUpNote: string | null; waitingSince: string | null;
-  ai: AiInsight | null;
+  id: string; accountId: string; threadId: string;
+  subject: string; fromName: string; fromEmail: string; snippet: string; date: string; unread: boolean;
+  messageCount: number; lastFromMe: boolean; toMe: boolean; hasFiles: boolean; category: string; vip: boolean;
+  state: State; stateAt: string | null; pinned: boolean; muted: boolean; snoozeUntil: string | null;
+  followUpAt: string | null; followUpNote: string | null; waitingSince: string | null; ai: AiInsight | null;
 };
 
 export type Member = { email: string; name: string | null; role: string; area: string | null };
 export type SigLite = { id: string; name: string; type: string };
-export type Settings = { sigNewId: string | null; sigReplyId: string | null; slaTargets: { Clientes: number; Equipo: number; Proveedores: number }; slaBiz: boolean; vipEmails: string[]; supplierDomains: string[]; orgMetrics: boolean; reopenRule: boolean; groupBy: string };
-export type Me = { user: { id: string; email: string; name: string | null; picture: string | null; role: string; area: string | null; domain: string }; settings: Settings; org: { domain: string; name: string; showNames: boolean; minGroup: boolean; perfVisibility: string; areas: string[] } | null; members: Member[]; signatures: SigLite[]; aiEnabled: boolean };
+export type Account = {
+  id: string; email: string; label: string; color: string; provider: string; displayName: string | null;
+  sigNewId: string | null; sigReplyId: string | null; unified: boolean; orgMetrics: boolean; lastSyncAt: string | null; primary: boolean;
+};
+export type Settings = { slaTargets: { Clientes: number; Equipo: number; Proveedores: number }; slaBiz: boolean; vipEmails: string[]; supplierDomains: string[]; orgMetrics: boolean; reopenRule: boolean; groupBy: string };
+export type Org = { domain: string; name: string; showNames: boolean; minGroup: boolean; perfVisibility: string; areas: string[] };
+export type Me = {
+  user: { id: string; email: string; name: string | null; picture: string | null; role: string; area: string | null; domain: string };
+  settings: Settings; org: Org | null; members: Member[]; signatures: SigLite[]; accounts: Account[]; aiEnabled: boolean;
+};
 
 export type Task = {
   id: string; title: string; status: string; priority: string; dueDate: string | null; projectId: string | null; assigneeEmail: string; createdById: string;
@@ -36,54 +45,106 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
   return j as T;
 }
 
-export const STATE_META: Record<State, { label: string; cls: string }> = {
-  pendiente: { label: 'Pendiente', cls: 'blue' },
-  gestion: { label: 'En gestión', cls: 'violet' },
-  esperando: { label: 'Esperando respuesta', cls: 'amber' },
-  pospuesto: { label: 'Pospuesto', cls: 'teal' },
-  apartado: { label: 'Apartado', cls: '' },
-  finalizado: { label: 'Finalizado', cls: 'green' },
+export const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Algo salió mal');
+
+export const Q = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+export function plural(n: number, one: string, many: string) { return n === 1 ? one : many; }
+
+export const STATE_META: Record<State, { label: string; tone: string }> = {
+  pendiente: { label: 'Pendiente', tone: 'outline' },
+  gestion: { label: 'En gestión', tone: 'violet' },
+  esperando: { label: 'Esperando respuesta', tone: 'warn' },
+  pospuesto: { label: 'Pospuesto', tone: 'teal' },
+  apartado: { label: 'Apartado', tone: 'slate' },
+  finalizado: { label: 'Finalizado', tone: 'ok' },
 };
 
+export const CATS = ['Clientes', 'Equipo', 'Proveedores', 'Notificaciones', 'Boletines'] as const;
+export const CAT_TONE: Record<string, string> = { Clientes: 'accent', Equipo: 'violet', Proveedores: 'warn', Notificaciones: 'slate', Boletines: 'teal' };
+export const CAT_VAR: Record<string, string> = { Clientes: 'var(--accent)', Equipo: 'var(--violet)', Proveedores: 'var(--warn)', Notificaciones: 'var(--ink-4)', Boletines: 'var(--teal)' };
+
+// ---------- Fechas (zona de Santiago) ----------
 export const TZ = 'America/Santiago';
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MONTHS_LONG = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const DAYS_LONG = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function localISODate(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 export function todayISO() { return localISODate(new Date()); }
 export function addDaysISO(iso: string, n: number) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const dayOf = (iso: string) => new Date(iso + 'T12:00:00Z');
+export function hhmm(d: Date) { return new Intl.DateTimeFormat('es-CL', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d); }
+export function localHour() { return Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hour12: false }).format(new Date())); }
 
-export function shortTime(iso: string): string {
-  const d = new Date(iso), now = new Date();
-  const sameDay = localISODate(d) === localISODate(now);
-  if (sameDay) return new Intl.DateTimeFormat('es-CL', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(d);
-  const diff = (now.getTime() - d.getTime()) / 86_400_000;
-  if (diff < 6) return DAYS[new Date(localISODate(d) + 'T12:00:00Z').getUTCDay()].replace(/^./, (c) => c.toUpperCase());
-  const [y, m, dd] = localISODate(d).split('-').map(Number);
-  return `${dd} ${MONTHS[m - 1]}${y !== Number(localISODate(now).slice(0, 4)) ? ' ' + y : ''}`;
+/** Hora para la lista: 08:42, Ayer, Lun, 8 oct. */
+export function rowTime(iso: string): string {
+  const d = new Date(iso), di = localISODate(d), t = todayISO();
+  if (di === t) return hhmm(d);
+  if (di === addDaysISO(t, -1)) return 'Ayer';
+  const diff = (dayOf(t).getTime() - dayOf(di).getTime()) / 86_400_000;
+  if (diff < 6) return cap(DAYS[dayOf(di).getUTCDay()]);
+  const x = dayOf(di);
+  return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}${di.slice(0, 4) !== t.slice(0, 4) ? ' ' + di.slice(0, 4) : ''}`;
 }
 
-export function longDate(iso: string): string {
-  return new Intl.DateTimeFormat('es-CL', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+/** Hoy, 08:42 · Ayer, 16:10 · Lun 12 oct, 16:10 */
+export function whenLabel(iso: string): string {
+  const d = new Date(iso), di = localISODate(d), t = todayISO();
+  if (di === t) return `Hoy, ${hhmm(d)}`;
+  if (di === addDaysISO(t, -1)) return `Ayer, ${hhmm(d)}`;
+  if (di === addDaysISO(t, 1)) return `Mañana, ${hhmm(d)}`;
+  const x = dayOf(di);
+  return `${cap(DAYS[x.getUTCDay()])} ${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}, ${hhmm(d)}`;
 }
 
-export function dueLabel(iso: string | null): string {
-  if (!iso) return 'Sin fecha';
+/** Fecha corta de un día: Hoy, Mañana, Lun 19 oct. */
+export function dayLabel(iso: string): string {
   const t = todayISO();
   if (iso === t) return 'Hoy';
   if (iso === addDaysISO(t, 1)) return 'Mañana';
-  const d = new Date(iso + 'T12:00:00Z');
-  const txt = `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-  return iso < t ? `Venció el ${txt}` : txt.replace(/^./, (c) => c.toUpperCase());
+  if (iso === addDaysISO(t, -1)) return 'Ayer';
+  const x = dayOf(iso);
+  return `${cap(DAYS[x.getUTCDay()])} ${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`;
+}
+
+export function longToday(): string {
+  const x = dayOf(todayISO());
+  return `${cap(DAYS_LONG[x.getUTCDay()])} ${x.getUTCDate()} de ${MONTHS_LONG[x.getUTCMonth()]}`;
+}
+
+export type Due = { label: string; group: 'vencido' | 'hoy' | 'proximo'; tone: string };
+/** Vencimiento de un instante (seguimientos). */
+export function dueOf(iso: string | null): Due | null {
+  if (!iso) return null;
+  const d = new Date(iso), di = localISODate(d), t = todayISO();
+  if (d.getTime() < Date.now()) {
+    const lbl = di === t ? `Venció hoy, ${hhmm(d)}` : di === addDaysISO(t, -1) ? 'Venció ayer' : `Venció el ${dayLabel(di).toLowerCase()}`;
+    return { label: lbl, group: 'vencido', tone: 'danger' };
+  }
+  if (di === t) return { label: `Hoy, ${hhmm(d)}`, group: 'hoy', tone: 'warn' };
+  return { label: whenLabel(iso), group: 'proximo', tone: 'outline' };
+}
+
+/** Vencimiento de una fecha (tareas, YYYY-MM-DD). */
+export function taskDue(iso: string | null, done = false): { label: string; tone: string; overdue: boolean } | null {
+  if (!iso) return null;
+  const t = todayISO();
+  if (done) return { label: 'Hecha', tone: 'ok', overdue: false };
+  if (iso < t) return { label: `Venció el ${dayLabel(iso).toLowerCase()}`, tone: 'danger', overdue: true };
+  if (iso === t) return { label: 'Hoy', tone: 'warn', overdue: false };
+  return { label: dayLabel(iso), tone: 'slate', overdue: false };
 }
 
 export function fmtHours(h: number | null | undefined): string {
   if (h === null || h === undefined || !isFinite(h)) return '—';
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`;
   const r = h < 10 ? Math.round(h * 10) / 10 : Math.round(h);
-  return `${String(r).replace('.', ',')} h`;
+  return `${String(r).replace('.', ',')} h`;
 }
 
 export function ago(iso: string): string {
@@ -95,25 +156,32 @@ export function ago(iso: string): string {
 }
 
 export function initials(name: string): string {
-  return (name || '?').replace(/[<>"]/g, '').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  return (name || '?').replace(/[<>"(),]/g, '').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 }
+export function firstName(s: string | null | undefined) { return (s || '').split(/[\s@]/)[0]; }
 
-const PALETTE = ['#1546C9', '#6B3FD1', '#0B6E6E', '#B4560B', '#9F1F5A', '#1A6E37', '#4A4F5A'];
+const PALETTE = ['#E8590C', '#6A4BD8', '#0B7A7A', '#1546C9', '#B0306A', '#1F9D55', '#8F4A00', '#45464E'];
 export function colorFor(s: string): string {
   let h = 0; for (const c of s || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
 
-export const CAT_COLOR: Record<string, string> = { Clientes: '#1546C9', Equipo: '#6B3FD1', Proveedores: '#A84F0A', Notificaciones: '#4A4F5A', Boletines: '#0B6E6E' };
-
-/** Semana ISO de una fecha (en la zona de Santiago). */
-export function isoWeek(iso: string): { week: number; monday: string } {
-  const d = new Date(localISODate(new Date(iso)) + 'T12:00:00Z');
+/** Semana ISO y rango (en Santiago). */
+export function weekOf(iso: string): { key: string; num: number; monday: string; sunday: string } {
+  const d = dayOf(localISODate(new Date(iso)));
   const day = (d.getUTCDay() + 6) % 7;
   const monday = new Date(d.getTime() - day * 86_400_000);
   const thu = new Date(monday.getTime() + 3 * 86_400_000);
   const jan1 = Date.UTC(thu.getUTCFullYear(), 0, 1);
-  return { week: Math.ceil(((thu.getTime() - jan1) / 86_400_000 + 1) / 7), monday: monday.toISOString().slice(0, 10) };
+  const num = Math.ceil(((thu.getTime() - jan1) / 86_400_000 + 1) / 7);
+  const m = monday.toISOString().slice(0, 10);
+  return { key: m, num, monday: m, sunday: addDaysISO(m, 6) };
+}
+export function weekRange(monday: string, sunday: string) {
+  const a = dayOf(monday), b = dayOf(sunday);
+  return a.getUTCMonth() === b.getUTCMonth()
+    ? `del ${a.getUTCDate()} al ${b.getUTCDate()} de ${MONTHS_LONG[b.getUTCMonth()]}`
+    : `del ${a.getUTCDate()} de ${MONTHS_LONG[a.getUTCMonth()]} al ${b.getUTCDate()} de ${MONTHS_LONG[b.getUTCMonth()]}`;
 }
 
 function tzOffsetMin(d: Date): number {
@@ -121,29 +189,30 @@ function tzOffsetMin(d: Date): number {
   const m = s.match(/GMT([+-])(\d{1,2}):?(\d{2})?/);
   return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0;
 }
-
 /** Instante ISO para una fecha y hora de pared en Santiago. */
 export function zonedISO(dateISO: string, hh: number, mm = 0): string {
   const guess = new Date(`${dateISO}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00Z`);
   return new Date(guess.getTime() - tzOffsetMin(guess) * 60_000).toISOString();
 }
-
 export function nextWeekdayISO(target: number): string {
   let d = addDaysISO(todayISO(), 1);
-  for (let i = 0; i < 8; i++) { if (new Date(d + 'T12:00:00Z').getUTCDay() === target) return d; d = addDaysISO(d, 1); }
+  for (let i = 0; i < 8; i++) { if (dayOf(d).getUTCDay() === target) return d; d = addDaysISO(d, 1); }
   return d;
 }
-
-/** Opciones rápidas de fecha y hora para posponer o recordar. */
-export function quickTimes(): { label: string; iso: string }[] {
-  const t = todayISO();
-  const nowHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hour12: false }).format(new Date()));
-  const out: { label: string; iso: string }[] = [];
-  if (nowHour < 17) out.push({ label: 'Hoy a las 18:00', iso: zonedISO(t, 18) });
-  out.push({ label: 'Mañana a las 9:00', iso: zonedISO(addDaysISO(t, 1), 9) });
-  out.push({ label: 'El lunes a las 9:00', iso: zonedISO(nextWeekdayISO(1), 9) });
-  out.push({ label: 'En una semana', iso: zonedISO(addDaysISO(t, 7), 9) });
+/** Opciones rápidas para posponer o recordar. */
+export function quickTimes(): { label: string; hint: string; iso: string }[] {
+  const t = todayISO(), h = localHour();
+  const out: { label: string; hint: string; iso: string }[] = [];
+  if (h < 17) out.push({ label: 'Más tarde hoy', hint: '18:00', iso: zonedISO(t, 18) });
+  out.push({ label: 'Mañana', hint: '9:00', iso: zonedISO(addDaysISO(t, 1), 9) });
+  out.push({ label: 'El lunes', hint: '9:00', iso: zonedISO(nextWeekdayISO(1), 9) });
+  out.push({ label: 'En una semana', hint: dayLabel(addDaysISO(t, 7)), iso: zonedISO(addDaysISO(t, 7), 9) });
   return out;
+}
+/** Fechas límite rápidas para tareas. */
+export function dueChoices(): [string, string | null][] {
+  const t = todayISO();
+  return [['Hoy', t], ['Mañana', addDaysISO(t, 1)], ['Este viernes', nextWeekdayISO(5)], ['Próxima semana', nextWeekdayISO(1)], ['Sin fecha', null]];
 }
 
 export function fileToBase64(f: File): Promise<string> {
@@ -152,3 +221,9 @@ export function fileToBase64(f: File): Promise<string> {
 export function fileToDataUrl(f: File): Promise<string> {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
 }
+export function fmtBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+}
+export const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

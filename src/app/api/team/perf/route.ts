@@ -21,7 +21,7 @@ export const GET = api(async (req: Request) => {
   for (const m of members) {
     const s = sm.get(m.id);
     if (s && s.orgMetrics === false && m.id !== user.id) continue;
-    const events = await loadEvents(m.id, days * 2 + 60);
+    const events = await loadEvents(m.id, days * 2 + 60, { orgOnly: true });
     const sum = computeSla(events, s?.slaTargets || { Clientes: 4, Equipo: 8, Proveedores: 24 }, s?.slaBiz ?? true, days, false);
     rows.push({ id: m.id, email: m.email, name: m.name || m.email, area: m.area || 'Sin área', isMe: m.id === user.id, n: sum.measured, ok: sum.ok, pct: sum.pct, prevPct: sum.prevPct, medianH: sum.medianH, p90H: sum.p90H, lateNow: sum.lateNow, byCat: sum.byCat, trend: sum.trend, synced: events.length > 0 });
   }

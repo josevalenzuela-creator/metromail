@@ -1,8 +1,8 @@
 # MetroMail AI
 
-Gestor de correo web al estilo Spark para equipos con Google Workspace: bandeja inteligente agrupada por semana, estados de gestión, seguimientos, firmas globales, SLA personal y de equipo, y tareas o proyectos creados desde un correo.
+Gestor de correo web al estilo Spark para equipos con Google Workspace: varias cuentas de Gmail en un Smart Inbox unificado, estados de gestión, seguimientos, firmas globales por cuenta, SLA personal y de equipo, y tareas o proyectos creados desde un correo.
 
-**Stack:** Next.js 15 · Postgres (Neon) con Drizzle · API de Gmail · Vercel.
+**Stack:** Next.js 15 · Postgres (Neon) con Drizzle · API de Gmail · Vercel. Diseño: sistema MetroMail (tipografía Jakarta, iconos Phosphor, animaciones con Motion).
 
 ## Puesta en marcha (unos 20 minutos)
 
@@ -44,10 +44,13 @@ Gestor de correo web al estilo Spark para equipos con Google Workspace: bandeja 
 
 Al ser una app **Interna**, solo cuentas de tu dominio pueden entrar y Google no exige verificación.
 
+**Varias cuentas:** desde *Configuración › Cuentas › Agregar cuenta* cada persona conecta otros buzones de Google (por ejemplo ventas@ o soporte@ de la empresa). Con la app Interna solo se pueden agregar cuentas del mismo Google Workspace. Para sumar Gmail personales u otros dominios, cambia la pantalla de consentimiento a **Externa** y agrega esas direcciones como *usuarios de prueba* (hasta 100) mientras la app no esté verificada.
+
 ### 4. Primer ingreso
 Abre la URL y pulsa **Entrar con Google**. La primera persona del dominio (o quien esté en `ADMIN_EMAILS`) queda como administradora. Comparte el enlace con tu equipo: cada persona aparece en *Configuración › Organización* al entrar por primera vez, y ahí le asignas rol y área.
 
 ## Cómo funciona
+- **Cuentas:** cada buzón conectado tiene su nombre, color, nombre visible para destinatarios y firmas para mensajes nuevos y respuestas. Las respuestas salen siempre de la cuenta que recibió el correo. Una cuenta puede quedar fuera de la bandeja unificada o de los indicadores del equipo.
 - **Estados** (Pendiente, En gestión, Esperando, Pospuesto, Apartado, Finalizado) se guardan en la base y se reflejan en Gmail con etiquetas `MetroMail/…`. Finalizar o apartar archiva el correo en Gmail; si llega una respuesta, vuelve a la bandeja.
 - **SLA:** mide el tiempo entre un correo dirigido a ti y tu respuesta, en horario hábil (lun–vie 9–19, Santiago). Excluye boletines y correos automáticos. Se sincroniza al abrir Inicio y una vez al día con el cron de Vercel.
 - **Equipo:** el rendimiento usa solo metadatos (tiempos y tipo de remitente). Administración ve a todos; jefaturas ven su área; miembros ven lo propio y promedios.

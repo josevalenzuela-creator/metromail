@@ -2,6 +2,7 @@
 const nextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ['sanitize-html'],
+  experimental: { optimizePackageImports: ['@phosphor-icons/react'] },
   async headers() {
     return [{
       source: '/(.*)',

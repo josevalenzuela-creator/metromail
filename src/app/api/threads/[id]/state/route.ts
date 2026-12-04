@@ -1,14 +1,15 @@
 import { and, eq } from 'drizzle-orm';
 import { api, HttpError, requireUser } from '@/lib/session';
-import { setThreadState, STATES, type State } from '@/lib/inbox';
+import { patchThreadState, setThreadState, STATES, type State } from '@/lib/inbox';
 import { db, schema } from '@/lib/db';
+import { resolveThread } from '@/lib/accounts';
 
 type Ctx = { params: Promise<{ id: string }> };
 type Body = { state?: State; snoozeUntil?: string | null; pinned?: boolean; muted?: boolean; noReply?: boolean; followUpAt?: string | null; followUpNote?: string | null };
 
 export const POST = api(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
-  const { id } = await ctx.params;
+  const { acct, threadId } = await resolveThread(user, (await ctx.params).id);
   const b = (await req.json()) as Body;
   const extra: Record<string, unknown> = {};
   if (b.pinned !== undefined) extra.pinned = !!b.pinned;
@@ -23,11 +24,10 @@ export const POST = api(async (req: Request, ctx: Ctx) => {
       if (!b.snoozeUntil) throw new HttpError(400, 'Indica hasta cuándo posponer');
       extra.snoozeUntil = new Date(b.snoozeUntil);
     }
-    await setThreadState(user, id, b.state, extra);
+    await setThreadState(acct, threadId, b.state, extra);
   } else if (Object.keys(extra).length) {
-    await db().insert(schema.threadStates).values({ userId: user.id, threadId: id, ...extra })
-      .onConflictDoUpdate({ target: [schema.threadStates.userId, schema.threadStates.threadId], set: extra });
+    await patchThreadState(acct, threadId, extra);
   }
-  const [state] = await db().select().from(schema.threadStates).where(and(eq(schema.threadStates.userId, user.id), eq(schema.threadStates.threadId, id))).limit(1);
+  const [state] = await db().select().from(schema.threadStates).where(and(eq(schema.threadStates.accountId, acct.id), eq(schema.threadStates.threadId, threadId))).limit(1);
   return Response.json({ state });
 });

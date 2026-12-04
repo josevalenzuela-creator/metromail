@@ -1,3 +1,4 @@
+import { resolveThread } from '@/lib/accounts';
 import { and, eq } from 'drizzle-orm';
 import { api, HttpError, requireUser } from '@/lib/session';
 import { db, schema } from '@/lib/db';
@@ -25,7 +26,7 @@ type CreateBody = {
   shareEmail?: boolean; toGestion?: boolean; notify?: boolean;
 };
 
-const PCOL = ['#1546C9', '#6B3FD1', '#0B6E6E', '#B4560B', '#9F1F5A', '#1A6E37'];
+const PCOL = ['#1546C9', '#B0306A', '#0B7A7A', '#6A4BD8', '#B4560B', '#1A6E37'];
 const isEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 export const POST = api(async (req: Request) => {
@@ -49,12 +50,13 @@ export const POST = api(async (req: Request) => {
     if (!p) projectId = null;
   }
 
+  const src = b.threadId ? await resolveThread(user, b.threadId) : null;
   const created = [];
   for (const title of titles) {
     const [t] = await db().insert(schema.tasks).values({
       domain: user.domain, title: title.slice(0, 200), priority: ['Alta', 'Media', 'Baja'].includes(b.priority || '') ? b.priority! : 'Media',
       dueDate: b.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(b.dueDate) ? b.dueDate : null, projectId, assigneeEmail: assignee, createdById: user.id,
-      threadId: b.threadId || null, threadOwnerId: b.threadId ? user.id : null, threadSubject: b.threadSubject || null, threadFrom: b.threadFrom || null,
+      threadId: src ? b.threadId! : null, threadOwnerId: src ? user.id : null, threadAccountId: src?.acct.id || null, threadSubject: b.threadSubject || null, threadFrom: b.threadFrom || null,
       threadSummary: b.threadSummary || null, shareEmail: !!b.shareEmail,
       checklist: titles.length === 1 ? (b.checklist || []).filter(Boolean).slice(0, 30).map((x) => ({ t: x.slice(0, 200), done: false })) : [],
     }).returning();
@@ -66,6 +68,6 @@ export const POST = api(async (req: Request) => {
     }
     created.push(t);
   }
-  if (b.threadId && b.toGestion) await setThreadState(user, b.threadId, 'gestion').catch(() => null);
+  if (src && b.toGestion) await setThreadState(src.acct, src.threadId, 'gestion').catch(() => null);
   return Response.json({ tasks: await hydrate(created) });
 });

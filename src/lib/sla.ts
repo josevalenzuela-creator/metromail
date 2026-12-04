@@ -4,6 +4,7 @@ import { bizHours, isoWeek, localDate } from './biz';
 import { getThread, header, isFromMe, listMessages, parseAddress, parseAddressList, pool, type GMessage } from './gmail';
 import type { SessionUser } from './session';
 import { getSettings } from './settings';
+import { userAccounts, type Mailbox } from './accounts';
 import type { SlaTargets } from '@/db/schema';
 
 export const SLA_CATS = ['Clientes', 'Equipo', 'Proveedores'] as const;
@@ -50,66 +51,86 @@ export function eventsFromThread(msgs: GMessage[], me: string, myDomain: string,
   return out;
 }
 
-/** Avanza la sincronización del SLA por lotes (para no exceder el tiempo de una función). */
-export async function slaSyncStep(user: SessionUser, opts: { budget?: number; force?: boolean } = {}) {
-  const budget = opts.budget ?? 25;
-  const settings = await getSettings(user.id);
-  let [st] = await db().select().from(schema.slaSync).where(eq(schema.slaSync.userId, user.id)).limit(1);
-  const stale = !st || (st.status !== 'running' && (opts.force || Date.now() - st.lastRunAt.getTime() > 15 * 60_000));
+/** Avanza la sincronización del SLA de una cuenta por lotes (para no exceder el tiempo de una función). */
+async function slaSyncAccount(user: SessionUser, acct: Mailbox, budget: number, force: boolean, supplierDomains: string[]) {
+  let [st] = await db().select().from(schema.slaSync).where(eq(schema.slaSync.accountId, acct.id)).limit(1);
+  const stale = !st || (st.status !== 'running' && (force || Date.now() - st.lastRunAt.getTime() > 15 * 60_000));
   if (stale) {
-    const hasEvents = (await db().select({ id: schema.slaEvents.id }).from(schema.slaEvents).where(eq(schema.slaEvents.userId, user.id)).limit(1)).length > 0;
+    const hasEvents = (await db().select({ id: schema.slaEvents.id }).from(schema.slaEvents).where(eq(schema.slaEvents.accountId, acct.id)).limit(1)).length > 0;
     const since = hasEvents && st ? Math.floor((st.lastRunAt.getTime() - 48 * 3_600_000) / 1000) : null;
-    const q = `{to:${user.email} cc:${user.email}} -from:me -in:chats -category:promotions -category:social -category:forums ${since ? `after:${since}` : 'newer_than:90d'}`;
+    const q = `{to:${acct.email} cc:${acct.email}} -from:me -in:chats -category:promotions -category:social -category:forums ${since ? `after:${since}` : 'newer_than:90d'}`;
     const ids = new Set<string>();
     let token: string | undefined;
     for (let page = 0; page < 10; page++) {
-      const r = await listMessages(user.id, q, 100, token);
+      const r = await listMessages(acct.id, q, 100, token);
       (r.messages || []).forEach((m) => ids.add(m.threadId));
       token = r.nextPageToken;
       if (!token || ids.size >= 600) break;
     }
-    // Hilos que esperaban respuesta: revisar si ya respondiste.
     const open = await db().select({ threadId: schema.slaEvents.threadId }).from(schema.slaEvents)
-      .where(and(eq(schema.slaEvents.userId, user.id), isNull(schema.slaEvents.repliedAt), gte(schema.slaEvents.receivedAt, new Date(Date.now() - 60 * 86_400_000))));
+      .where(and(eq(schema.slaEvents.accountId, acct.id), isNull(schema.slaEvents.repliedAt), gte(schema.slaEvents.receivedAt, new Date(Date.now() - 60 * 86_400_000))));
     open.forEach((o) => ids.add(o.threadId));
     const pending = [...ids];
-    const values = { userId: user.id, pending, processed: 0, total: pending.length, status: 'running', lastRunAt: new Date() };
-    await db().insert(schema.slaSync).values(values).onConflictDoUpdate({ target: schema.slaSync.userId, set: values });
+    const values = { accountId: acct.id, userId: user.id, pending, processed: 0, total: pending.length, status: 'running', lastRunAt: new Date() };
+    await db().insert(schema.slaSync).values(values).onConflictDoUpdate({ target: schema.slaSync.accountId, set: values });
     st = { ...values } as typeof st;
   }
   if (st.status !== 'running') return { status: 'idle', processed: st.processed, total: st.total };
   const batch = st.pending.slice(0, budget), rest = st.pending.slice(budget);
   await pool(batch, 6, async (threadId) => {
     try {
-      const t = await getThread(user.id, threadId, 'metadata');
-      const evs = eventsFromThread(t.messages || [], user.email, user.domain, settings.supplierDomains);
+      const t = await getThread(acct.id, threadId, 'metadata');
+      const evs = eventsFromThread(t.messages || [], acct.email, user.domain, supplierDomains);
       for (const e of evs) {
-        await db().insert(schema.slaEvents).values({ userId: user.id, ...e })
-          .onConflictDoUpdate({ target: [schema.slaEvents.userId, schema.slaEvents.messageId], set: { repliedAt: e.repliedAt, senderType: e.senderType, toMe: e.toMe } });
+        await db().insert(schema.slaEvents).values({ userId: user.id, accountId: acct.id, ...e })
+          .onConflictDoUpdate({ target: [schema.slaEvents.accountId, schema.slaEvents.messageId], set: { repliedAt: e.repliedAt, senderType: e.senderType, toMe: e.toMe } });
       }
     } catch (e) {
       console.warn('SLA: no se pudo leer el hilo', threadId, e);
     }
   });
   const done = rest.length === 0;
-  await db().update(schema.slaSync).set({ pending: rest, processed: st.processed + batch.length, status: done ? 'idle' : 'running', lastRunAt: new Date() }).where(eq(schema.slaSync.userId, user.id));
+  await db().update(schema.slaSync).set({ pending: rest, processed: st.processed + batch.length, status: done ? 'idle' : 'running', lastRunAt: new Date() }).where(eq(schema.slaSync.accountId, acct.id));
   return { status: done ? 'idle' : 'running', processed: st.processed + batch.length, total: st.total };
+}
+
+/** Sincroniza el SLA de todas las cuentas de la persona, un tramo por llamada. */
+export async function slaSyncStep(user: SessionUser, opts: { budget?: number; force?: boolean } = {}) {
+  const budget = opts.budget ?? 25;
+  const settings = await getSettings(user.id);
+  const accts = await userAccounts(user.id);
+  let processed = 0, total = 0, running = false;
+  for (const a of accts) {
+    if (running) break;
+    try {
+      const r = await slaSyncAccount(user, a, budget, !!opts.force, settings.supplierDomains);
+      processed += r.processed; total += r.total;
+      if (r.status === 'running') running = true;
+    } catch (e) {
+      console.warn('SLA: cuenta con error', a.email, e);
+    }
+  }
+  return { status: running ? 'running' : 'idle', processed, total };
 }
 
 export type SlaEventFull = { receivedAt: Date; handledAt: Date | null; senderType: string; toMe: boolean; threadId: string };
 
 /** Carga eventos del usuario con la fecha de atención (respuesta o finalización) y excluye «no requiere respuesta». */
-export async function loadEvents(userId: string, sinceDays: number): Promise<SlaEventFull[]> {
+export async function loadEvents(userId: string, sinceDays: number, opts: { orgOnly?: boolean } = {}): Promise<SlaEventFull[]> {
   const since = new Date(Date.now() - sinceDays * 86_400_000);
-  const evs = await db().select().from(schema.slaEvents).where(and(eq(schema.slaEvents.userId, userId), gte(schema.slaEvents.receivedAt, since)));
+  let evs = await db().select().from(schema.slaEvents).where(and(eq(schema.slaEvents.userId, userId), gte(schema.slaEvents.receivedAt, since)));
+  if (opts.orgOnly) {
+    const ok = new Set((await userAccounts(userId)).filter((a) => a.orgMetrics).map((a) => a.id));
+    evs = evs.filter((e) => ok.has(e.accountId));
+  }
   const threadIds = [...new Set(evs.map((e) => e.threadId))];
   const states = threadIds.length ? await db().select().from(schema.threadStates).where(and(eq(schema.threadStates.userId, userId), inArray(schema.threadStates.threadId, threadIds))) : [];
-  const sm = new Map(states.map((s) => [s.threadId, s]));
-  return evs.filter((e) => !sm.get(e.threadId)?.noReply).map((e) => {
-    const s = sm.get(e.threadId);
+  const sm = new Map(states.map((s) => [`${s.accountId}_${s.threadId}`, s]));
+  return evs.filter((e) => !sm.get(`${e.accountId}_${e.threadId}`)?.noReply).map((e) => {
+    const s = sm.get(`${e.accountId}_${e.threadId}`);
     let handled = e.repliedAt;
     if (!handled && s && s.state === 'finalizado' && s.stateAt > e.receivedAt) handled = s.stateAt;
-    return { receivedAt: e.receivedAt, handledAt: handled, senderType: e.senderType, toMe: e.toMe, threadId: e.threadId };
+    return { receivedAt: e.receivedAt, handledAt: handled, senderType: e.senderType, toMe: e.toMe, threadId: `${e.accountId}_${e.threadId}` };
   });
 }
 

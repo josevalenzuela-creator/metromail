@@ -116,6 +116,7 @@ export function summarizeThread(t: GThread, me: string) {
     messageCount: msgs.length,
     lastFromMe: isFromMe(last, me),
     toMe: msgs.some((m) => isToMe(m, me)),
+    hasFiles: msgs.some((m) => m.payload?.mimeType === 'multipart/mixed'),
   };
 }
 
@@ -125,34 +126,34 @@ export function decodeEntities(s: string): string {
 
 // ---------- Operaciones ----------
 
-export function listThreads(userId: string, q: string, max = 50, pageToken?: string) {
+export function listThreads(accountId: string, q: string, max = 50, pageToken?: string) {
   const p = new URLSearchParams({ q, maxResults: String(max) });
   if (pageToken) p.set('pageToken', pageToken);
-  return gmail<{ threads?: { id: string; historyId: string; snippet: string }[]; nextPageToken?: string }>(userId, `threads?${p}`);
+  return gmail<{ threads?: { id: string; historyId: string; snippet: string }[]; nextPageToken?: string }>(accountId, `threads?${p}`);
 }
 
-export function getThread(userId: string, id: string, format: 'full' | 'metadata' = 'full') {
+export function getThread(accountId: string, id: string, format: 'full' | 'metadata' = 'full') {
   const p = new URLSearchParams({ format });
   if (format === 'metadata') ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'Auto-Submitted', 'Precedence'].forEach((h) => p.append('metadataHeaders', h));
-  return gmail<GThread>(userId, `threads/${encodeURIComponent(id)}?${p}`);
+  return gmail<GThread>(accountId, `threads/${encodeURIComponent(id)}?${p}`);
 }
 
-export function modifyThread(userId: string, id: string, add: string[], remove: string[]) {
-  return gmail(userId, `threads/${encodeURIComponent(id)}/modify`, { method: 'POST', json: { addLabelIds: add, removeLabelIds: remove } });
+export function modifyThread(accountId: string, id: string, add: string[], remove: string[]) {
+  return gmail(accountId, `threads/${encodeURIComponent(id)}/modify`, { method: 'POST', json: { addLabelIds: add, removeLabelIds: remove } });
 }
 
-export function getAttachment(userId: string, messageId: string, attachmentId: string) {
-  return gmail<{ data: string; size: number }>(userId, `messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`);
+export function getAttachment(accountId: string, messageId: string, attachmentId: string) {
+  return gmail<{ data: string; size: number }>(accountId, `messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`);
 }
 
-export function sendRaw(userId: string, raw: string, threadId?: string) {
-  return gmail<{ id: string; threadId: string }>(userId, 'messages/send', { method: 'POST', json: threadId ? { raw, threadId } : { raw } });
+export function sendRaw(accountId: string, raw: string, threadId?: string) {
+  return gmail<{ id: string; threadId: string }>(accountId, 'messages/send', { method: 'POST', json: threadId ? { raw, threadId } : { raw } });
 }
 
-export function listMessages(userId: string, q: string, max = 100, pageToken?: string) {
+export function listMessages(accountId: string, q: string, max = 100, pageToken?: string) {
   const p = new URLSearchParams({ q, maxResults: String(max) });
   if (pageToken) p.set('pageToken', pageToken);
-  return gmail<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>(userId, `messages?${p}`);
+  return gmail<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>(accountId, `messages?${p}`);
 }
 
 export const STATE_LABELS: Record<string, string> = {
@@ -163,19 +164,19 @@ export const STATE_LABELS: Record<string, string> = {
 };
 
 /** Crea (si hace falta) las etiquetas de estado en Gmail y devuelve sus IDs. */
-export async function stateLabelIds(userId: string): Promise<Record<string, string>> {
-  const [acc] = await db().select().from(schema.accounts).where(eq(schema.accounts.userId, userId)).limit(1);
+export async function stateLabelIds(accountId: string): Promise<Record<string, string>> {
+  const [acc] = await db().select().from(schema.accounts).where(eq(schema.accounts.id, accountId)).limit(1);
   const map: Record<string, string> = { ...(acc?.labelMap || {}) };
   const missing = Object.keys(STATE_LABELS).filter((k) => !map[k]);
   if (!missing.length) return map;
-  const existing = await gmail<{ labels: { id: string; name: string }[] }>(userId, 'labels');
+  const existing = await gmail<{ labels: { id: string; name: string }[] }>(accountId, 'labels');
   for (const k of missing) {
     const name = STATE_LABELS[k];
     let l = existing.labels.find((x) => x.name === name);
-    if (!l) l = await gmail<{ id: string; name: string }>(userId, 'labels', { method: 'POST', json: { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' } });
+    if (!l) l = await gmail<{ id: string; name: string }>(accountId, 'labels', { method: 'POST', json: { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' } });
     map[k] = l.id;
   }
-  await db().update(schema.accounts).set({ labelMap: map }).where(eq(schema.accounts.userId, userId));
+  await db().update(schema.accounts).set({ labelMap: map }).where(eq(schema.accounts.id, accountId));
   return map;
 }
 

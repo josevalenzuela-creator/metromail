@@ -12,3 +12,9 @@ export const POST = api(async (req: Request) => {
   const [p] = await db().insert(schema.projects).values({ domain: user.domain, name: name.trim().slice(0, 80), color: PCOL[count % PCOL.length], createdById: user.id }).returning();
   return Response.json({ project: p });
 });
+
+export const GET = api(async () => {
+  const user = await requireUser();
+  const projects = await db().select({ id: schema.projects.id, name: schema.projects.name, color: schema.projects.color }).from(schema.projects).where(eq(schema.projects.domain, user.domain));
+  return Response.json({ projects });
+});
