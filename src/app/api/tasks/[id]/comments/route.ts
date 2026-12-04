@@ -10,7 +10,7 @@ export const POST = api(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
   const { id } = await ctx.params;
   const { task, collaborators } = await loadTaskFor(user, id);
-  const { body } = await req.json();
+  const j = await req.json(); const body = j.body ?? j.text;
   const text = String(body || '').trim().slice(0, 4000);
   if (!text) throw new HttpError(400, 'Escribe un comentario');
   const [c] = await db().insert(schema.taskComments).values({ taskId: id, authorEmail: user.email, body: text }).returning();

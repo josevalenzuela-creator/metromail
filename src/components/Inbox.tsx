@@ -21,7 +21,7 @@ const inFilter = (i: InboxItem, f: Filter) => (f === 'bandeja' ? i.state === 'pe
 type Section = { key: string; title?: string; week?: { num: number; label: string; range: string; current: boolean }; items: InboxItem[]; collapsible?: boolean; bulk?: boolean };
 
 export default function Inbox() {
-  const { inbox, refreshInbox, route, go, me, acct, accountOf, patchItem, toast } = useApp();
+  const { inbox, refreshInbox, loadMore, route, go, me, acct, accountOf, patchItem, toast } = useApp();
   const [filter, setFilter] = useState<Filter>('bandeja');
   const [cat, setCat] = useState('todas');
   const [catOpen, setCatOpen] = useState(false);
@@ -194,6 +194,7 @@ export default function Inbox() {
               </div>
             );
           })}
+          {!loading && !search && inbox.more && <LoadMore busy={!!inbox.loadingMore} onMore={loadMore} />}
         </section>
         {narrow ? thread && <div className="thread-sheet">{thread}</div> : thread || (
           <section className="thread thread-empty" aria-label="Detalle de la conversación">
@@ -256,3 +257,20 @@ function Row({ item: i, selected, onOpen }: { item: InboxItem; selected: boolean
   );
 }
 
+
+/** Al llegar al final de la lista, trae correos más antiguos. */
+function LoadMore({ busy, onMore }: { busy: boolean; onMore: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) onMore(); }, { rootMargin: '240px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [onMore]);
+  return (
+    <div ref={ref} className="tlist-more">
+      <Btn size="sm" variant="ghost" onClick={onMore} disabled={busy}>{busy ? 'Cargando correos anteriores…' : 'Cargar correos anteriores'}</Btn>
+    </div>
+  );
+}

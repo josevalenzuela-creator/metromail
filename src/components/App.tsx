@@ -37,7 +37,8 @@ type Ctx = {
   toast: (text: string, opts?: Omit<Toast, 'id' | 'text'>) => void;
   compose: (seed?: ComposeSeed) => void; composeSeed: ComposeSeed | undefined;
   createTask: (seed: TaskSeed) => void;
-  inbox: { items: InboxItem[] | null; loading: boolean; errors: { accountId: string; email: string; message: string }[] };
+  inbox: { items: InboxItem[] | null; loading: boolean; errors: { accountId: string; email: string; message: string }[]; more?: boolean; loadingMore?: boolean };
+  loadMore: () => Promise<void>;
   acct: string; setAcct: (a: string) => void;
   refreshInbox: (opts?: { quiet?: boolean }) => Promise<void>;
   patchItem: (id: string, p: Partial<InboxItem>) => void;
@@ -114,11 +115,30 @@ export default function App() {
     const seq = ++loadSeq.current;
     if (!opts.quiet) setInbox((s) => ({ ...s, loading: true }));
     try {
-      const r = await api<{ items: InboxItem[]; errors: Ctx['inbox']['errors'] }>(`/api/inbox?acct=${encodeURIComponent(acct)}`);
-      if (seq === loadSeq.current) setInbox({ items: r.items, loading: false, errors: r.errors });
+      const r = await api<{ items: InboxItem[]; errors: Ctx['inbox']['errors']; more?: boolean }>(`/api/inbox?acct=${encodeURIComponent(acct)}`);
+      if (seq === loadSeq.current) setInbox({ items: r.items, loading: false, errors: r.errors, more: !!r.more });
     } catch (e) {
       if (seq === loadSeq.current) { setInbox((s) => ({ ...s, loading: false, items: s.items || [] })); toast(errMsg(e), { tone: 'warn' }); }
     }
+  }, [acct, toast]);
+
+  // Correos más antiguos (la bandeja carga por páginas).
+  const moreBusy = useRef(false);
+  const loadMore = useCallback(async () => {
+    if (moreBusy.current) return;
+    moreBusy.current = true;
+    const seq = loadSeq.current;
+    setInbox((s) => ({ ...s, loadingMore: true }));
+    try {
+      const r = await api<{ items: InboxItem[]; errors: Ctx['inbox']['errors']; more?: boolean }>(`/api/inbox?acct=${encodeURIComponent(acct)}&more=1`);
+      if (seq === loadSeq.current) setInbox((s) => {
+        const seen = new Set(r.items.map((i) => i.id));
+        const keep = (s.items || []).filter((i) => !seen.has(i.id));
+        return { items: [...r.items, ...keep].sort((a, b) => b.date.localeCompare(a.date)), loading: false, loadingMore: false, errors: r.errors, more: !!r.more };
+      });
+    } catch (e) {
+      setInbox((s) => ({ ...s, loadingMore: false })); toast(errMsg(e), { tone: 'warn' });
+    } finally { moreBusy.current = false; }
   }, [acct, toast]);
 
   useEffect(() => { if (me) refreshInbox(); }, [me?.user.id, acct, refreshInbox]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -155,8 +175,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', k);
   }, [compose]);
 
-  const ctx = useMemo<Ctx | null>(() => me ? { me, reloadMe, route, go, toast, compose, composeSeed, createTask: setTaskSeed, inbox, acct, setAcct, refreshInbox, patchItem, counts, setCounts, accountOf } : null,
-    [me, reloadMe, route, go, toast, compose, composeSeed, inbox, acct, setAcct, refreshInbox, patchItem, counts, setCounts, accountOf]);
+  const ctx = useMemo<Ctx | null>(() => me ? { me, reloadMe, route, go, toast, compose, composeSeed, createTask: setTaskSeed, inbox, acct, setAcct, refreshInbox, loadMore, patchItem, counts, setCounts, accountOf } : null,
+    [me, reloadMe, route, go, toast, compose, composeSeed, inbox, acct, setAcct, refreshInbox, loadMore, patchItem, counts, setCounts, accountOf]);
 
   if (err) return <Splash><p className="empty-title">No se pudo cargar MetroMail</p><p className="empty-text">{err}</p><a className="btn btn-primary" href="/api/auth/login"><span className="btn-label">Volver a entrar</span></a></Splash>;
   if (!ctx || !me) return <Splash><span className="skeleton" style={{ width: 160, height: 12 }} /></Splash>;

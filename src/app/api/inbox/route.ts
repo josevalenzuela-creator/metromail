@@ -13,5 +13,5 @@ export const GET = api(async (req: Request) => {
   const all = await userAccounts(user.id);
   const accts = acct === 'todas' ? all.filter((a) => a.unified) : all.filter((a) => a.id === acct);
   const { items, errors } = await syncInbox(user, accts, q ? `${q} -in:chats` : 'in:inbox');
-  return Response.json({ items, errors, searched: !!q });
+  return Response.json({ items, errors, searched: !!q, more: false });
 });
