@@ -1,0 +1,507 @@
+<title>MetroMail</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css">
+<style>
+:root{color-scheme:light;--font:"Plus Jakarta Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+--bg:#f3f3f4;--surface:#fff;--surface-2:#f7f7f8;--surface-3:#efeff1;--line:#e7e7ea;--line-2:#d9d9de;
+--ink:#0a0a0c;--ink-2:#45464e;--ink-3:#5e5f67;--ink-4:#96979f;--accent:#f05a00;--accent-hover:#ff6a14;--accent-ink:#a84300;
+--accent-tint:#fff1e8;--accent-tint-2:#ffe2cf;--on-accent:#0a0a0c;--danger:#d92d20;--danger-ink:#b42318;--danger-tint:#fdedeb;
+--warn-ink:#735800;--warn-tint:#fbf4d7;--ok-ink:#13703c;--ok-tint:#e6f5eb;--violet:#6a4bd8;--teal:#0f8a8a;
+--shadow-xs:0 1px 2px #0a0a0c12,0 0 0 1px #0a0a0c0d;--shadow-sm:0 1px 2px #0a0a0c0d,0 4px 12px -4px #0a0a0c1a;
+--r-sm:12px;--r-md:16px;--r-lg:24px;--ease:cubic-bezier(.22,1,.36,1);--mail-bg:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#08080a;--surface:#101015;--surface-2:#16161d;--surface-3:#1e1e27;--line:#1d1d24;--line-2:#2a2a33;--ink:#f7f7f8;--ink-2:#adaeb4;--ink-3:#8a8b93;--ink-4:#5a5b63;--accent:#f60;--accent-hover:#ff7a1f;--accent-ink:#ff8a3d;--accent-tint:#ff66001f;--accent-tint-2:#ff660038;--on-accent:#08080a;--danger:#f0574a;--danger-ink:#ff8e84;--danger-tint:#ff6b5e24;--warn-ink:#f5d877;--warn-tint:#ebc04a21;--ok-ink:#74d6a0;--ok-tint:#40be7824;--shadow-xs:0 1px 2px #0006,0 0 0 1px #f7f7f80f;--shadow-sm:0 1px 2px #0006,0 6px 16px -6px #00000080}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#08080a;--surface:#101015;--surface-2:#16161d;--surface-3:#1e1e27;--line:#1d1d24;--line-2:#2a2a33;--ink:#f7f7f8;--ink-2:#adaeb4;--ink-3:#8a8b93;--ink-4:#5a5b63;--accent:#f60;--accent-hover:#ff7a1f;--accent-ink:#ff8a3d;--accent-tint:#ff66001f;--accent-tint-2:#ff660038;--on-accent:#08080a;--danger:#f0574a;--danger-ink:#ff8e84;--danger-tint:#ff6b5e24;--warn-ink:#f5d877;--warn-tint:#ebc04a21;--ok-ink:#74d6a0;--ok-tint:#40be7824;--shadow-xs:0 1px 2px #0006,0 0 0 1px #f7f7f80f;--shadow-sm:0 1px 2px #0006,0 6px 16px -6px #00000080}
+*,*:before,*:after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:248px 380px 1fr;height:100vh;gap:0}
+/* sidebar */
+.sb{display:flex;flex-direction:column;gap:4px;padding:18px 14px;border-right:1px solid var(--line);overflow:auto;min-width:0}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px}
+.mark{width:30px;height:30px;border-radius:9px;background:var(--accent);display:grid;place-items:center;color:var(--on-accent);font-size:18px;box-shadow:0 10px 22px -12px #f05a008c}
+.word{font-weight:800;font-size:17px;letter-spacing:-.02em}.word b{color:var(--accent)}
+.sec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-4);padding:14px 10px 6px}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-sm);color:var(--ink-2);font-weight:500;text-align:left;width:100%;transition:background .15s var(--ease)}
+.nav:hover{background:var(--surface-3)}
+.nav.on{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-xs);font-weight:600}
+.nav i{font-size:18px}
+.nav .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav .cnt{font-size:12px;font-weight:700;color:var(--accent-ink);background:var(--accent-tint);border-radius:99px;padding:0 7px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.acct-mail{display:block;font-size:11.5px;color:var(--ink-4);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.sb-foot{margin-top:auto;padding:12px 8px 0;display:flex;align-items:center;gap:8px;color:var(--ink-4);font-size:12px}
+.iconbtn{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--ink-2);font-size:18px;transition:background .15s}
+.iconbtn:hover{background:var(--surface-3);color:var(--ink)}
+/* list */
+.list{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--surface-2);min-width:0}
+.lh{padding:16px 16px 10px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+.lh-top{display:flex;align-items:center;gap:8px}
+.lh h1{font-size:20px;font-weight:800;letter-spacing:-.02em;margin:0;flex:1}
+.search{display:flex;align-items:center;gap:8px;background:var(--surface);border-radius:var(--r-sm);padding:0 12px;height:38px;box-shadow:var(--shadow-xs)}
+.search i{color:var(--ink-4)}
+.search input{border:0;outline:0;background:none;flex:1;min-width:0}
+.fresh{font-size:12px;color:var(--ink-4)}
+.rows{flex:1;overflow:auto;padding:8px}
+.row{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;padding:11px 12px;border-radius:var(--r-sm);width:100%;text-align:left;position:relative;transition:background .12s}
+.row:hover{background:var(--surface-3)}
+.row.sel{background:var(--surface);box-shadow:var(--shadow-sm)}
+.row .av{grid-row:1/span 2;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff;margin-top:2px}
+.row .from{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+.row.unread .from{color:var(--ink);font-weight:800}
+.row .time{font-size:12px;color:var(--ink-4);white-space:nowrap}
+.row .subj{grid-column:2/span 2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink-3)}
+.row.unread .subj{color:var(--ink);font-weight:600}
+.row .snip{grid-column:2/span 2;font-size:12.5px;color:var(--ink-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .meta{grid-column:2/span 2;display:flex;gap:6px;align-items:center;margin-top:2px}
+.row.unread:before{content:"";position:absolute;left:3px;top:50%;width:5px;height:5px;margin-top:-2px;border-radius:50%;background:var(--accent)}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;border-radius:99px;padding:1px 8px;background:var(--surface-3);color:var(--ink-3);white-space:nowrap}
+.tag .dot{width:7px;height:7px}
+.more{display:block;margin:8px auto 16px;font-weight:600;color:var(--accent-ink);padding:8px 14px;border-radius:99px}
+.more:hover{background:var(--accent-tint)}
+/* reader */
+.reader{display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+.rt{display:flex;align-items:center;gap:6px;padding:12px 20px;border-bottom:1px solid var(--line);min-height:62px}
+.rt .sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:10px;font-weight:600;font-size:13px;color:var(--ink-2);background:var(--surface);box-shadow:var(--shadow-xs);transition:background .15s}
+.btn:hover{background:var(--surface-3);color:var(--ink)}
+.btn.primary{background:var(--accent);color:var(--on-accent);box-shadow:0 1px 2px #b53d0538,0 10px 22px -12px #f05a008c}
+.btn.primary:hover{background:var(--accent-hover)}
+.btn i{font-size:16px}
+.rb{flex:1;overflow:auto;padding:22px 28px 40px}
+.thead h2{font-size:22px;font-weight:800;letter-spacing:-.02em;margin:0 0 8px;line-height:1.25}
+.thead .tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+.msg{background:var(--surface);border-radius:var(--r-md);box-shadow:var(--shadow-xs);margin-bottom:12px;overflow:hidden}
+.mh{display:flex;gap:12px;align-items:flex-start;padding:14px 18px;cursor:pointer}
+.mh .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none}
+.mh .who{flex:1;min-width:0}
+.mh .nm{font-weight:700}
+.mh .to{font-size:12.5px;color:var(--ink-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mh .dt{font-size:12px;color:var(--ink-4);white-space:nowrap}
+.mb{padding:0 18px 16px}
+.mb iframe{width:100%;border:0;background:var(--mail-bg);border-radius:10px;min-height:80px;display:block}
+.mb pre{white-space:pre-wrap;font-family:inherit;margin:0;color:var(--ink-2)}
+.msg.collapsed .mb{display:none}
+.snipc{font-size:13px;color:var(--ink-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.att{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:6px 10px;border-radius:10px;background:var(--surface-2);box-shadow:var(--shadow-xs);color:var(--ink-2)}
+.ai{background:linear-gradient(180deg,var(--accent-tint),var(--surface));border-radius:var(--r-md);padding:14px 18px;margin-bottom:14px;box-shadow:var(--shadow-xs)}
+.ai .ait{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:var(--accent-ink);margin-bottom:6px}
+.ai .aib{white-space:pre-wrap;color:var(--ink-2);font-size:13.5px}
+/* states */
+.empty{height:100%;display:grid;place-items:center;text-align:center;color:var(--ink-4);padding:24px}
+.empty i{font-size:44px;color:var(--line-2);display:block;margin:0 auto 10px}
+.empty h3{color:var(--ink-2);font-size:16px;margin:0 0 4px}
+.banner{margin:8px;padding:10px 12px;border-radius:var(--r-sm);font-size:13px;display:flex;gap:8px;align-items:flex-start}
+.banner.err{background:var(--danger-tint);color:var(--danger-ink)}
+.banner.warn{background:var(--warn-tint);color:var(--warn-ink)}
+.banner i{font-size:16px;margin-top:1px}
+.skel{height:64px;border-radius:var(--r-sm);background:linear-gradient(90deg,var(--surface-3),var(--surface),var(--surface-3));background-size:200% 100%;animation:sh 1.2s infinite;margin:6px 4px}
+@keyframes sh{to{background-position:-200% 0}}
+.spin{animation:rot 1s linear infinite;display:inline-block}
+@keyframes rot{to{transform:rotate(360deg)}}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:13px;box-shadow:var(--shadow-sm);opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+.back{display:none}
+.mtabs{display:none}
+@media (max-width:1100px){.app{grid-template-columns:76px 340px 1fr}.sb .lbl,.sb .cnt,.sb .word,.sb .sec,.acct-mail,.sb-foot span{display:none}.nav{justify-content:center}.brand{justify-content:center;padding:2px 0 16px}}
+@media (max-width:760px){
+ .app{grid-template-columns:1fr;height:calc(100vh - 60px)}
+ .sb{display:none}
+ .list,.reader{grid-column:1;grid-row:1;height:calc(100vh - 60px)}
+ .app.reading .list{display:none}.app:not(.reading) .reader{display:none}
+ .back{display:grid}.rb{padding:16px}.rt{padding:10px 16px;flex-wrap:wrap}.btn .bl{display:none}
+ .mtabs{display:flex;position:fixed;bottom:0;left:0;right:0;height:60px;background:var(--surface);border-top:1px solid var(--line);overflow-x:auto}
+ .mtabs button{flex:1 0 auto;min-width:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--ink-4);padding:0 8px}
+ .mtabs button i{font-size:20px}.mtabs button.on{color:var(--accent-ink)}
+}
+</style>
+
+<div class="app" id="app">
+  <aside class="sb" id="sb">
+    <div class="brand"><div class="mark"><i class="ph-fill ph-envelope-simple"></i></div><div class="word">Metro<b>Mail</b></div></div>
+    <div class="sec">Bandejas</div>
+    <div id="folders"></div>
+    <div class="sec">Cuentas</div>
+    <div id="accts"></div>
+    <div class="sb-foot"><button class="iconbtn" id="theme" aria-label="Cambiar tema"><i class="ph ph-moon"></i></button><span>Vía Composio · Gmail</span></div>
+  </aside>
+  <section class="list">
+    <div class="lh">
+      <div class="lh-top"><h1 id="ltitle">Bandeja unificada</h1>
+        <button class="iconbtn" id="digestBtn" aria-label="Resumen del día" title="Resumen del día con IA" hidden><i class="ph ph-sparkle"></i></button>
+        <button class="iconbtn" id="refresh" aria-label="Actualizar" title="Actualizar"><i class="ph ph-arrow-clockwise"></i></button></div>
+      <label class="search"><i class="ph ph-magnifying-glass"></i><input id="q" placeholder="Buscar (from:, subject:, has:attachment…)" autocomplete="off"></label>
+      <div class="fresh" id="fresh">Conectando…</div>
+    </div>
+    <div class="rows" id="rows"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  </section>
+  <main class="reader" id="reader">
+    <div class="empty"><div><i class="ph ph-envelope-open"></i><h3>Selecciona un correo</h3><p>Tus cuentas se leen en vivo desde Gmail a través de Composio.</p></div></div>
+  </main>
+</div>
+<nav class="mtabs" id="mtabs"></nav>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+const SERVER = "Composio MCP";
+const COLORS = ["#f05a00", "#6a4bd8", "#0f8a8a", "#1f9d55", "#d92d20", "#e0ac00"];
+const FOLDERS = [
+  { id: "inbox", label: "Entrada", icon: "tray", labels: ["INBOX"] },
+  { id: "unread", label: "No leídos", icon: "envelope-simple", q: "is:unread in:inbox" },
+  { id: "starred", label: "Destacados", icon: "star", q: "is:starred" },
+  { id: "files", label: "Con adjuntos", icon: "paperclip", q: "in:inbox has:attachment" },
+  { id: "sent", label: "Enviados", icon: "paper-plane-tilt", labels: ["SENT"] },
+];
+const S = { mcp: null, sample: null, session: null, accounts: [], acct: "all", folder: "inbox", q: "",
+  items: [], tokens: {}, sel: null, thread: null, loading: false, fresh: null, errs: {} };
+const $ = (id) => document.getElementById(id);
+
+/* ---------- DOM helpers (all data via textContent) ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") el.style.cssText = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+const icon = (n, fill) => h("i", { class: (fill ? "ph-fill ph-" : "ph ph-") + n });
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
+
+/* ---------- theme ---------- */
+try { const t = localStorage.getItem("mm-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+function isDark() { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; }
+function syncThemeIcon() { $("theme").replaceChildren(icon(isDark() ? "sun" : "moon")); }
+$("theme").onclick = () => { const n = isDark() ? "light" : "dark"; document.documentElement.dataset.theme = n; try { localStorage.setItem("mm-theme", n); } catch (e) {} syncThemeIcon(); };
+syncThemeIcon();
+
+/* ---------- parsing helpers ---------- */
+function parseFrom(s) {
+  s = s || ""; const m = s.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>/);
+  if (m) return { name: m[1].trim() || m[2], email: m[2] };
+  return { name: s.trim(), email: s.trim() };
+}
+function initials(n) { const p = (n || "?").replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/); return ((p[0] || "?")[0] + (p[1] ? p[1][0] : "")).toUpperCase(); }
+function hue(s) { let x = 0; for (const c of s || "") x = (x * 31 + c.charCodeAt(0)) | 0; return `hsl(${Math.abs(x) % 360} 45% 46%)`; }
+function decodeEntities(s) { const t = document.createElement("textarea"); t.innerHTML = s || ""; return t.value; }
+function fmtTime(iso) {
+  const d = new Date(iso); if (isNaN(d)) return ""; const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Ayer";
+  if (now - d < 6 * 864e5) return d.toLocaleDateString("es-CL", { weekday: "short" });
+  return d.toLocaleDateString("es-CL", { day: "numeric", month: "short" });
+}
+function fmtFull(iso) { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("es-CL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+function b64u(data) {
+  try { const s = atob(data.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((data.length + 3) % 4));
+    return new TextDecoder("utf-8").decode(Uint8Array.from(s, (c) => c.charCodeAt(0))); } catch (e) { return ""; }
+}
+function findPart(p, mime) {
+  if (!p) return null;
+  if (p.mimeType === mime && p.body && p.body.data) return p.body.data;
+  for (const c of p.parts || []) { const r = findPart(c, mime); if (r) return r; }
+  return null;
+}
+function asObj(x) { if (typeof x === "string") { try { return JSON.parse(x); } catch (e) { return { text: x }; } } return x || {}; }
+
+/* ---------- Composio calls ---------- */
+async function composio(tool, input) {
+  const r = await S.mcp.callTool(SERVER, tool, input, { cache: false });
+  const p = asObj(r.payload);
+  if (p && p.successful === false) throw { code: "tool_error", message: p.error || "Composio devolvió un error" };
+  return p;
+}
+async function multi(tools, step) {
+  const input = { tools, sync_response_to_workbench: false, current_step: step };
+  if (S.session) input.session_id = S.session;
+  const p = await composio("COMPOSIO_MULTI_EXECUTE_TOOL", input);
+  return ((p.data || p).results || []).slice().sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+}
+function errCopy(e) {
+  const code = e && e.code;
+  switch (code) {
+    case "needs_reauth": return { kind: "err", t: "La conexión con Composio expiró. Reconecta “Composio MCP” en claude.ai → Configuración → Conectores." };
+    case "server_not_connected": return { kind: "err", t: "No tienes el conector “Composio MCP” agregado. Agrégalo en claude.ai → Configuración → Conectores." };
+    case "selection_required": return { kind: "warn", t: "Tienes más de un conector Composio. Elige cuál usar en el aviso de claude.ai y vuelve a cargar." };
+    case "not_in_manifest": case "consent_required": return { kind: "warn", t: "No diste permiso a esta página para usar Composio. Pulsa actualizar para volver a intentarlo." };
+    case "blocked_by_policy": case "approval_required": return { kind: "err", t: "La política de tu organización bloquea esta herramienta de Composio." };
+    case "server_unavailable": return { kind: "warn", t: "Composio no responde ahora mismo. Reintenta en unos segundos." };
+    case "not_granted": case "capability_disabled": case "capability_removed": return { kind: "err", t: "Esta vista no puede usar conectores. Abre la página en claude.ai." };
+    default: return { kind: "err", t: (e && e.message) || "No se pudo leer el correo." };
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function withRetry(fn) {
+  try { return await fn(); } catch (e) {
+    if (e && e.retryable) { await sleep((e.retryAfterMs || 1200) + Math.random() * 600); return fn(); }
+    throw e;
+  }
+}
+
+/* ---------- accounts ---------- */
+async function loadAccounts() {
+  const p = await withRetry(() => composio("COMPOSIO_SEARCH_TOOLS", {
+    queries: [{ use_case: "fetch recent gmail inbox emails" }], session: { generate_id: true } }));
+  const d = p.data || p;
+  S.session = (d.session && d.session.id) || null;
+  const gm = (d.toolkit_connection_statuses || []).find((t) => t.toolkit === "gmail");
+  const list = (gm && gm.accounts || []).filter((a) => !a.status || a.status === "ACTIVE");
+  S.accounts = list.map((a, i) => ({ id: a.id, alias: a.alias || (a.user_info && a.user_info.email) || a.id,
+    email: (a.user_info && a.user_info.email) || "", color: COLORS[i % COLORS.length], def: !!a.is_default }));
+  return gm;
+}
+const acctById = (id) => S.accounts.find((a) => a.id === id);
+const activeAccts = () => S.acct === "all" ? S.accounts : S.accounts.filter((a) => a.id === S.acct);
+
+/* ---------- inbox ---------- */
+function folderArgs() {
+  const f = FOLDERS.find((x) => x.id === S.folder);
+  const q = [f.q, S.q].filter(Boolean).join(" ");
+  const a = { max_results: 25, verbose: false, include_payload: false };
+  if (f.labels) a.label_ids = f.labels;
+  if (q) a.query = q;
+  return a;
+}
+async function loadInbox(more) {
+  if (!S.accounts.length) return;
+  const accts = activeAccts().filter((a) => !more || S.tokens[a.id]);
+  if (!accts.length) return;
+  S.loading = true; renderFresh();
+  if (!more) { S.items = []; S.tokens = {}; S.errs = {}; renderRows(true); }
+  const base = folderArgs();
+  try {
+    const res = await withRetry(() => multi(accts.map((a) => ({ tool_slug: "GMAIL_FETCH_EMAILS", account: a.id,
+      arguments: more ? { ...base, page_token: S.tokens[a.id] } : base })), "FETCHING_EMAILS"));
+    accts.forEach((a, i) => {
+      const r = res[i] && res[i].response;
+      if (!r || r.successful === false) { S.errs[a.id] = (r && r.error) || "Error al leer esta cuenta"; S.tokens[a.id] = null; return; }
+      const data = r.data || {};
+      S.tokens[a.id] = data.nextPageToken || null;
+      for (const m of data.messages || []) {
+        const key = a.id + "|" + m.threadId;
+        if (S.items.some((x) => x.key === key)) continue;
+        const f = parseFrom(m.sender);
+        S.items.push({ key, acct: a.id, threadId: m.threadId, messageId: m.messageId, from: f, to: m.to || "",
+          subject: (m.subject || (m.preview && m.preview.subject) || "(sin asunto)"),
+          snippet: decodeEntities((m.preview && m.preview.body) || "").replace(/[͏‌­\s]+/g, " ").trim(),
+          ts: m.messageTimestamp, labels: m.labelIds || [], files: (m.attachmentList || []).length > 0, url: m.display_url });
+      }
+    });
+    S.items.sort((x, y) => new Date(y.ts) - new Date(x.ts));
+    S.fresh = Date.now(); S.pageErr = null;
+  } catch (e) { S.pageErr = errCopy(e); }
+  S.loading = false; renderAll();
+}
+
+/* ---------- render: sidebar ---------- */
+function unreadCount(id) { return S.items.filter((x) => x.labels.includes("UNREAD") && x.labels.includes("INBOX") && (!id || x.acct === id)).length; }
+function navBtn({ on, ic, dot, label, sub, cnt, click, title }) {
+  return h("button", { class: "nav" + (on ? " on" : ""), onclick: click, title: title || label },
+    dot ? h("span", { class: "dot", style: "background:" + dot }) : icon(ic, on),
+    h("span", { class: "lbl" }, label, sub ? h("span", { class: "acct-mail", text: sub }) : null),
+    cnt ? h("span", { class: "cnt", text: String(cnt) }) : null);
+}
+function renderSidebar() {
+  $("folders").replaceChildren(...FOLDERS.map((f) => navBtn({ on: S.folder === f.id, ic: f.icon, label: f.label,
+    cnt: f.id === "inbox" && S.folder === "inbox" ? unreadCount(S.acct === "all" ? null : S.acct) : 0,
+    click: () => { S.folder = f.id; S.sel = null; S.thread = null; loadInbox(); renderAll(); } })));
+  const accts = [navBtn({ on: S.acct === "all", ic: "stack", label: "Todas las cuentas", cnt: 0,
+    click: () => { S.acct = "all"; S.sel = null; loadInbox(); renderAll(); } })];
+  for (const a of S.accounts) accts.push(navBtn({ on: S.acct === a.id, dot: a.color, label: a.alias, sub: a.email, title: a.email,
+    cnt: S.folder === "inbox" ? unreadCount(a.id) : 0, click: () => { S.acct = a.id; S.sel = null; loadInbox(); renderAll(); } }));
+  $("accts").replaceChildren(...accts);
+  // mobile tabs
+  const tabs = [{ id: "all", label: "Todas", ic: "stack" }, ...S.accounts.map((a) => ({ id: a.id, label: a.alias, ic: "user-circle" }))];
+  $("mtabs").replaceChildren(...tabs.map((t) => h("button", { class: S.acct === t.id ? "on" : "", onclick: () => { S.acct = t.id; S.sel = null; loadInbox(); renderAll(); } }, icon(t.ic, S.acct === t.id), h("span", { text: t.label }))),
+    h("button", { onclick: () => { const i = FOLDERS.findIndex((f) => f.id === S.folder); S.folder = FOLDERS[(i + 1) % FOLDERS.length].id; loadInbox(); renderAll(); } }, icon("funnel"), h("span", { text: FOLDERS.find((f) => f.id === S.folder).label })));
+}
+
+/* ---------- render: list ---------- */
+function renderFresh() {
+  const f = FOLDERS.find((x) => x.id === S.folder);
+  const a = S.acct === "all" ? null : acctById(S.acct);
+  $("ltitle").textContent = (S.folder === "inbox" ? (a ? a.alias : "Bandeja unificada") : f.label + (a ? " · " + a.alias : ""));
+  $("refresh").replaceChildren(S.loading ? h("span", { class: "spin" }, icon("circle-notch")) : icon("arrow-clockwise"));
+  $("fresh").textContent = S.loading ? "Leyendo Gmail…" : S.fresh ? `${S.items.length} conversaciones · actualizado ${new Date(S.fresh).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}` : "";
+}
+function renderRows(skeleton) {
+  const rows = $("rows");
+  if (skeleton) { rows.replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "skel" }))); return; }
+  const kids = [];
+  if (S.pageErr) kids.push(h("div", { class: "banner " + S.pageErr.kind }, icon("warning-circle"), h("span", { text: S.pageErr.t })));
+  for (const [id, msg] of Object.entries(S.errs)) { const a = acctById(id);
+    kids.push(h("div", { class: "banner warn" }, icon("warning"), h("span", { text: `${a ? a.alias : id}: ${msg}` }))); }
+  if (S.digest) kids.push(S.digest);
+  for (const it of S.items) {
+    const a = acctById(it.acct); const unread = it.labels.includes("UNREAD");
+    kids.push(h("button", { class: "row" + (unread ? " unread" : "") + (S.sel === it.key ? " sel" : ""), onclick: () => openThread(it.key) },
+      h("span", { class: "av", style: "background:" + hue(it.from.email), text: initials(it.from.name) }),
+      h("span", { class: "from", text: S.folder === "sent" ? "Para: " + parseFrom(it.to).name : it.from.name }),
+      h("span", { class: "time", text: fmtTime(it.ts) }),
+      h("span", { class: "subj", text: it.subject }),
+      it.snippet ? h("span", { class: "snip", text: it.snippet }) : null,
+      h("span", { class: "meta" },
+        S.accounts.length > 1 && S.acct === "all" && a ? h("span", { class: "tag" }, h("span", { class: "dot", style: "background:" + a.color }), a.alias) : null,
+        it.files ? h("span", { class: "tag" }, icon("paperclip"), "Adjunto") : null,
+        it.labels.includes("STARRED") ? h("span", { class: "tag", style: "color:var(--accent-ink)" }, icon("star", true)) : null)));
+  }
+  if (!S.items.length && !S.pageErr && !S.loading) kids.push(h("div", { class: "empty" }, h("div", {}, icon("tray"), h("h3", { text: "Nada por aquí" }), h("p", { text: S.q ? "No hay resultados para tu búsqueda." : "Esta bandeja está vacía." }))));
+  if (Object.values(S.tokens).some(Boolean)) kids.push(h("button", { class: "more", onclick: () => loadInbox(true), text: "Cargar más" }));
+  rows.replaceChildren(...kids);
+}
+function renderAll() { renderSidebar(); renderFresh(); if (!S.loading) renderRows(); $("app").classList.toggle("reading", !!S.sel); }
+
+/* ---------- thread ---------- */
+async function openThread(key) {
+  const it = S.items.find((x) => x.key === key); if (!it) return;
+  S.sel = key; S.thread = null; S.summary = null; renderAll();
+  const reader = $("reader");
+  reader.replaceChildren(toolbar(it), h("div", { class: "rb" }, h("div", { class: "skel" }), h("div", { class: "skel", style: "height:220px" })));
+  try {
+    const res = await withRetry(() => multi([{ tool_slug: "GMAIL_FETCH_MESSAGE_BY_THREAD_ID", account: it.acct, arguments: { thread_id: it.threadId } }], "READING_THREAD"));
+    const r = res[0] && res[0].response;
+    if (!r || r.successful === false) throw { code: "tool_error", message: (r && r.error) || "No se pudo abrir la conversación" };
+    if (S.sel !== key) return;
+    const msgs = ((r.data || {}).messages || []).filter((m) => !(m.labelIds || []).includes("DRAFT"))
+      .sort((a, b) => new Date(a.messageTimestamp) - new Date(b.messageTimestamp));
+    S.thread = { key, msgs };
+    renderThread(it);
+  } catch (e) {
+    if (S.sel !== key) return; const c = errCopy(e);
+    reader.replaceChildren(toolbar(it), h("div", { class: "rb" }, h("div", { class: "banner " + c.kind }, icon("warning-circle"), h("span", { text: c.t }))));
+  }
+}
+function gmailUrl(it) { const a = acctById(it.acct); return "https://mail.google.com/mail/u/" + encodeURIComponent(a && a.email || "0") + "/#all/" + encodeURIComponent(it.threadId); }
+function toolbar(it) {
+  const unread = it.labels.includes("UNREAD"); const inInbox = it.labels.includes("INBOX");
+  return h("div", { class: "rt" },
+    h("button", { class: "iconbtn back", "aria-label": "Volver", onclick: () => { S.sel = null; renderAll(); } }, icon("arrow-left")),
+    h("button", { class: "btn", onclick: () => modify(it, unread ? { removeLabelIds: ["UNREAD"] } : { addLabelIds: ["UNREAD"] }, unread ? "Marcado como leído" : "Marcado como no leído") },
+      icon(unread ? "envelope-open" : "envelope-simple"), h("span", { class: "bl", text: unread ? "Marcar leído" : "No leído" })),
+    inInbox ? h("button", { class: "btn", onclick: () => modify(it, { removeLabelIds: ["INBOX"] }, "Archivado") }, icon("archive"), h("span", { class: "bl", text: "Archivar" })) : null,
+    h("button", { class: "btn", onclick: () => modify(it, it.labels.includes("STARRED") ? { removeLabelIds: ["STARRED"] } : { addLabelIds: ["STARRED"] }, it.labels.includes("STARRED") ? "Quitado de destacados" : "Destacado") },
+      icon("star", it.labels.includes("STARRED")), h("span", { class: "bl", text: "Destacar" })),
+    h("span", { class: "sp" }),
+    S.sample ? h("button", { class: "btn", id: "sumBtn", onclick: () => summarize(it) }, icon("sparkle"), h("span", { class: "bl", text: "Resumir" })) : null,
+    h("a", { class: "btn primary", href: gmailUrl(it), target: "_blank", rel: "noopener" }, icon("arrow-bend-up-left"), h("span", { class: "bl", text: "Responder en Gmail" })));
+}
+function renderThread(it) {
+  const a = acctById(it.acct); const msgs = S.thread.msgs;
+  const body = h("div", { class: "rb" },
+    h("div", { class: "thead" }, h("h2", { text: it.subject }),
+      h("div", { class: "tags" }, a ? h("span", { class: "tag" }, h("span", { class: "dot", style: "background:" + a.color }), a.email || a.alias) : null,
+        h("span", { class: "tag", text: msgs.length + (msgs.length === 1 ? " mensaje" : " mensajes") }))),
+    S.summary || null,
+    ...msgs.map((m, i) => messageCard(m, i < msgs.length - 1 && msgs.length > 2)));
+  $("reader").replaceChildren(toolbar(it), body);
+}
+function messageCard(m, collapsed) {
+  const f = parseFrom(m.sender);
+  const html = findPart(m.payload, "text/html");
+  const text = m.messageText || b64u(findPart(m.payload, "text/plain") || "") || decodeEntities((m.preview && m.preview.body) || "");
+  const mb = h("div", { class: "mb" });
+  const fill = () => {
+    if (mb.childNodes.length) return;
+    if (html) {
+      const fr = h("iframe", { sandbox: "allow-same-origin allow-popups allow-popups-to-escape-sandbox", referrerpolicy: "no-referrer", title: "Contenido del correo" });
+      fr.srcdoc = '<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{margin:12px;font:14px/1.5 -apple-system,Segoe UI,sans-serif;color:#1a1a1a;background:#fff;word-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>' + b64u(html);
+      fr.onload = () => { try { fr.style.height = Math.min(fr.contentDocument.documentElement.scrollHeight + 4, 4000) + "px"; } catch (e) { fr.style.height = "480px"; } };
+      mb.append(fr);
+    } else mb.append(h("pre", { text: text.trim() }));
+    if ((m.attachmentList || []).length) mb.append(h("div", { class: "atts" }, ...m.attachmentList.map((x) => h("span", { class: "att" }, icon(/pdf/i.test(x.mimeType) ? "file-pdf" : /image/i.test(x.mimeType) ? "image" : "file"), x.filename || "adjunto"))));
+  };
+  const card = h("div", { class: "msg" + (collapsed ? " collapsed" : "") },
+    h("div", { class: "mh", onclick: () => { card.classList.toggle("collapsed"); if (!card.classList.contains("collapsed")) fill(); } },
+      h("span", { class: "av", style: "background:" + hue(f.email), text: initials(f.name) }),
+      h("div", { class: "who" }, h("div", { class: "nm", text: f.name }),
+        collapsed ? h("div", { class: "snipc", text: text.replace(/\s+/g, " ").slice(0, 160) }) : h("div", { class: "to", text: "Para: " + (m.to || "") })),
+      h("span", { class: "dt", text: fmtFull(m.messageTimestamp) })), mb);
+  if (!collapsed) fill();
+  return card;
+}
+
+/* ---------- actions (explicit clicks only) ---------- */
+async function modify(it, change, ok) {
+  const ids = S.thread && S.thread.key === it.key ? S.thread.msgs.map((m) => m.messageId) : [it.messageId];
+  try {
+    const res = await multi([{ tool_slug: "GMAIL_BATCH_MODIFY_MESSAGES", account: it.acct, arguments: { messageIds: ids, ...change } }], "MODIFY_LABELS");
+    const r = res[0] && res[0].response;
+    if (!r || r.successful === false) throw { code: "tool_error", message: (r && r.error) || "Gmail rechazó el cambio" };
+    let labels = it.labels.filter((l) => !(change.removeLabelIds || []).includes(l));
+    for (const l of change.addLabelIds || []) if (!labels.includes(l)) labels.push(l);
+    it.labels = labels; toast(ok);
+    if ((change.removeLabelIds || []).includes("INBOX") && S.folder !== "starred" && S.folder !== "sent") {
+      S.items = S.items.filter((x) => x.key !== it.key); S.sel = null; S.thread = null;
+      $("reader").replaceChildren(h("div", { class: "empty" }, h("div", {}, icon("check-circle"), h("h3", { text: "Archivado" }), h("p", { text: "La conversación salió de la bandeja de entrada." }))));
+    } else if (S.thread && S.thread.key === it.key) renderThread(it);
+    renderAll();
+  } catch (e) { toast(errCopy(e).t); }
+}
+
+/* ---------- AI (sample) ---------- */
+async function summarize(it) {
+  if (!S.sample || !S.thread) return;
+  const conv = S.thread.msgs.map((m) => `De: ${m.sender}\nFecha: ${m.messageTimestamp}\n${(m.messageText || "").slice(0, 3000)}`).join("\n---\n");
+  const out = h("div", { class: "aib", text: "Pensando…" });
+  S.summary = h("div", { class: "ai" }, h("div", { class: "ait" }, icon("sparkle", true), "Resumen IA"), out);
+  renderThread(it);
+  try {
+    await S.sample(`Eres el asistente de correo de MetroMail. Resume en español, en 3 viñetas cortas, esta conversación de email y termina con una línea "Siguiente paso:" con la acción concreta que debería tomar el destinatario (o "Ninguna" si es informativo). No inventes datos.\n\nAsunto: ${it.subject}\n\n${conv}`,
+      { modelTier: "quick", onText: ({ text }) => { out.textContent = text; } });
+  } catch (e) {
+    out.textContent = e && e.code === "not_granted" ? "No diste permiso para usar IA en esta página." : e && e.code === "rate_limited" ? "Demasiadas solicitudes, espera un momento." : "No se pudo generar el resumen.";
+  }
+}
+async function digest() {
+  if (!S.sample) return;
+  const unread = S.items.filter((x) => x.labels.includes("UNREAD")).slice(0, 40);
+  const src = (unread.length ? unread : S.items.slice(0, 30)).map((x) => `[${(acctById(x.acct) || {}).alias}] ${x.from.name} — ${x.subject} — ${x.snippet.slice(0, 140)}`).join("\n");
+  const out = h("div", { class: "aib", text: "Pensando…" });
+  S.digest = h("div", { class: "ai", style: "margin:4px 4px 10px" }, h("div", { class: "ait" }, icon("sparkle", true), "Resumen del día",
+    h("button", { class: "iconbtn", style: "margin-left:auto;width:26px;height:26px", "aria-label": "Cerrar", onclick: () => { S.digest = null; renderRows(); } }, icon("x"))), out);
+  renderRows();
+  try {
+    await S.sample(`Eres el asistente de MetroMail. Con esta lista de correos ${unread.length ? "no leídos" : "recientes"} (formato [cuenta] remitente — asunto — extracto), escribe en español un resumen del día: primero "Requiere tu decisión" (máx. 4 viñetas con lo que necesita respuesta o acción, indicando la cuenta), luego "Informativo" en una sola línea agrupando newsletters/notificaciones. Sé breve y no inventes.\n\n${src}`,
+      { modelTier: "quick", onText: ({ text }) => { out.textContent = text; } });
+  } catch (e) { out.textContent = e && e.code === "not_granted" ? "No diste permiso para usar IA en esta página." : "No se pudo generar el resumen."; }
+}
+
+/* ---------- wiring ---------- */
+let qt; $("q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { S.q = e.target.value.trim(); S.sel = null; loadInbox(); }, 450); });
+$("refresh").onclick = () => { if (!S.accounts.length) boot(); else loadInbox(); };
+$("digestBtn").onclick = digest;
+setInterval(() => { if (document.visibilityState === "visible" && !S.loading && S.accounts.length && !S.q) loadInbox(); }, 180000);
+
+async function boot() {
+  if (!window.claude || !window.claude.use) { S.pageErr = { kind: "err", t: "Abre esta página en claude.ai para leer tus cuentas." }; S.loading = false; renderAll(); $("fresh").textContent = ""; return; }
+  S.mcp = await window.claude.use("mcp");
+  if (!S.mcp) { S.pageErr = { kind: "err", t: "Esta vista no puede usar conectores. Abre la página en claude.ai con el conector Composio activo." }; renderAll(); $("fresh").textContent = ""; return; }
+  window.claude.use("sample").then((s) => { S.sample = s; $("digestBtn").hidden = !s; if (S.sel) { const it = S.items.find((x) => x.key === S.sel); if (it && S.thread) renderThread(it); } });
+  S.loading = true; renderFresh(); $("fresh").textContent = "Buscando tus cuentas en Composio…";
+  try {
+    const gm = await loadAccounts();
+    if (!S.accounts.length) {
+      S.loading = false;
+      S.pageErr = { kind: "warn", t: gm ? "Gmail no tiene cuentas activas en Composio. Conecta una desde tu panel de Composio." : "No hay Gmail conectado en Composio." };
+      renderAll(); return;
+    }
+  } catch (e) { S.loading = false; S.pageErr = errCopy(e); renderAll(); $("fresh").textContent = ""; return; }
+  S.loading = false; renderSidebar();
+  loadInbox();
+}
+boot();
+})();
+</script>
